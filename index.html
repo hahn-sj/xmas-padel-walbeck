@@ -10,15 +10,16 @@
   <meta name="apple-mobile-web-app-title" content="X-Mas Padel">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icon-192.png">
-  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="logo-48.png" sizes="48x48">
+  <link rel="icon" href="logo-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="logo-180.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <!-- Bis app.js geladen ist; beim allerersten Öffnen mit schlechtem Netz dauert das einige Sekunden -->
   <div id="app" class="setup">
     <header class="top"><div class="title"><h1>X-Mas Padel Walbeck</h1></div></header>
-    <main><p class="loading" role="status">Wird geladen …</p><noscript><p class="loading">Bitte JavaScript einschalten, sonst startet die App nicht.</p></noscript></main>
+    <main><span class="logo"></span><p class="loading" role="status">Wird geladen …</p><noscript><p class="loading">Bitte JavaScript einschalten, sonst startet die App nicht.</p></noscript></main>
   </div>
   <!-- Erst hier, damit der Ladebildschirm nicht auf die verketteten Dateien warten muss. app.js startet trotzdem erst danach. -->
   <link rel="stylesheet" href="vendor/webawesome/styles/themes/default.css">

@@ -55,7 +55,9 @@ Pro Runde spielen `min(Courts, ⌊aktive Spieler / 4⌋) × 4` Spieler, der Rest
 - Vier Bereiche: **Runde**, **Tabelle**, **Spiele**, **Spieler**. Handy: Leiste unten; ab 900 px Breite (Tablet quer) an der Seite, dann steht die Tabelle neben der Runde. Seltenes im Menü oben rechts.
 - **Anzeige für Spieler:** große Courts mit Namen oder die Tabelle, nur zum Lesen, per Knopf umschaltbar. Der Bildschirm bleibt an, soweit das Gerät es erlaubt. Verlassen über „Verwalten“ mit Rückfrage. Übersteht ein Neuladen.
 - Farben aus dem Vereinswappen: Schwarz `#000000` (Kopfzeile, Podest), Grün `#009640` (Hauptfarbe; hinter weißer Schrift `#007A33` wegen des Kontrasts), Gelb `#FFED00` (nur Sieger), Weiß, Rot `#E30613` (sparsamer Akzent).
-- Kein Wappen; eigenes Icon (Padelball + Schneeflocke). Schrift: Barlow Semi Condensed.
+- **Logo:** Das Wappen des SV 1913 Walbeck als Kopf eines Padelschlägers, mit Schnee auf der Oberkante und Ball, auf Grün `#007A33`. Es steht in der Kopfzeile (ab 360 px Breite), auf dem Ladebildschirm und über dem Podest.
+- Logo-Dateien: `logo.svg` (Vorlage, in der App), `logo-180/192/512.png` (App-Icon), `logo-maskable-512.png` (Android, mit Rand für runde Icons), `logo-48.png` (Browser-Tab, nur Wappen mit Schnee). Bei einem neuen Icon auch den Dateinamen ändern, sonst behalten installierte Geräte das alte.
+- Schrift: Barlow Semi Condensed.
 
 ## Bewegung
 - **Schnee** fällt dauerhaft, aber nur auf schwarzen Flächen (Kopfzeile, Podest, Anzeige für Spieler) und nie hinter lesbarer Schrift. Beim Neuzeichnen fällt er ohne Sprung weiter.
@@ -65,7 +67,7 @@ Pro Runde spielen `min(Courts, ⌊aktive Spieler / 4⌋) × 4` Spieler, der Rest
 
 ## Später (bewusst nicht umgesetzt)
 - **Pausenpunkte für Aussetzer:** am 13.12.2026 vertagt, weil es mit 12 Spielern auf 3 Courts aufgeht. Wieder interessant, sobald jemand aussetzen muss.
-- Timer, weitere Modi, Vereinswappen, Bild zum Teilen.
+- Timer, weitere Modi, Bild zum Teilen.
 
 ## Entwicklung
 - Lokal starten: `python3 -m http.server 8000`, dann <http://localhost:8000> (Service Worker braucht `localhost` oder HTTPS).

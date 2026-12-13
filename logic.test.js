@@ -168,7 +168,7 @@ test('Ablauf: Wer aussteigt, spielt die laufende Runde zu Ende und fehlt ab der 
 test('sw.js: jede App-Datei liegt im Offline-Speicher und existiert', () => {
   const listed = readFileSync('sw.js', 'utf8').match(/const FILES = \[([\s\S]*?)\];/)[1].match(/'[^']+'/g).map((f) => f.slice(1, -1));
   for (const f of listed) assert.ok(existsSync(f), `fehlt: ${f}`);
-  const needed = ['index.html', 'style.css', 'app.js', 'logic.js', 'manifest.webmanifest', ...['vendor', 'icons', 'fonts'].flatMap((dir) =>
+  const needed = ['index.html', 'style.css', 'app.js', 'logic.js', 'logo.svg', 'manifest.webmanifest', ...['vendor', 'icons', 'fonts'].flatMap((dir) =>
     readdirSync(dir, { recursive: true }).filter((f) => /\.(js|css|svg|woff2)$/.test(f)).map((f) => `${dir}/${f.replaceAll('\\', '/')}`))];
   assert.deepEqual(needed.filter((f) => !listed.includes(f)), []);
 });

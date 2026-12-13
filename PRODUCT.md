@@ -56,12 +56,12 @@ A no-account, offline, single-device tool tailored to one club evening. It is no
 - **Name:** "X-Mas Padel Walbeck" (home-screen name "X-Mas Padel").
 - **Colours from the SV Walbeck crest:** black, green `#009640`, yellow `#FFED00`, white, and red `#E30613` as a sparing accent. Yellow marks the winner, and the colour meanings stay consistent.
 - **Christmas feel:** "dezent weihnachtlich" (subtle Christmas), snowflakes welcome. Because the lifetime is undecided, it should sit on top of a club identity that also works without it.
-- **No crest/logo in the app** (low-resolution source, usage rights unclear). The app has its own icon: a padel ball with a snowflake.
+- **Logo:** the SV 1913 Walbeck crest as the head of a padel racket, snow on its top edge, ball beside it (chosen on 13.12.2026, replaces the earlier "no crest" rule). The crest itself stays unaltered.
 - Language: German, informal plural address ("ihr").
 
 ## Evidence on Hand
 
-- No real player list, photos or club assets beyond the crest colours. Demo names in tests are synthetic and must never be presented as real participants.
+- No real player list, photos or club assets beyond the crest (taken from svwalbeck.de) and its colours. Demo names in tests are synthetic and must never be presented as real participants.
 
 ## Product Principles
 

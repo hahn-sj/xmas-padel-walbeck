@@ -58,7 +58,7 @@ abbr { text-decoration: none; }
 .hint, .note { font-size: var(--t-s); color: var(--quiet); text-wrap: pretty; }
 .hint { margin-top: var(--s2); }
 wa-radio-group::part(hint), wa-number-input::part(hint) { margin-top: var(--s2); font-size: var(--t-s); line-height: 1.3; text-wrap: pretty; }
-.loading { padding: var(--s5) var(--s1); color: var(--quiet); }
+.loading { padding: var(--s5) var(--s1); color: var(--quiet); text-align: center; }
 .warn { color: var(--danger-text); font-weight: 700; }
 .note { padding: var(--s3) var(--s1) 0; }
 
@@ -72,6 +72,9 @@ wa-radio-group::part(hint), wa-number-input::part(hint) { margin-top: var(--s2);
   color: #fff; background: #000; border-bottom: 4px solid var(--red);
   position: relative; isolation: isolate;
 }
+.logo { flex: none; display: block; width: 44px; aspect-ratio: 1; background: url(logo.svg) center / contain no-repeat; }
+.top .logo { margin: 0 6px 0 -4px; }
+main > .logo { width: 128px; margin-top: 12vh; } /* Ladebildschirm */
 .title { flex: 1; min-width: 0; }
 .title h1 { font-size: 24px; line-height: 1.1; font-weight: 700; }
 .title p { font-size: var(--t-s); color: #dfe7e2; }
@@ -218,6 +221,7 @@ wa-dropdown-item small { display: block; font-size: 14px; }
 #app.show { position: relative; isolation: isolate; color: #fff; background: #000; grid-template: "top" auto "main" minmax(0, 1fr) "bar" auto / minmax(0, 1fr); }
 .show .top { min-height: 76px; padding-inline: var(--s5); background: none; }
 .show .title h1 { font-size: clamp(30px, 4vw, 44px); }
+.show .top .logo { width: 56px; margin-right: var(--s2); }
 .show main { display: grid; padding: var(--s4) var(--s5); }
 .show main > * { width: 100%; max-width: none; }
 .fields { display: grid; grid-auto-rows: minmax(120px, 1fr); gap: var(--s4); }
@@ -257,6 +261,7 @@ wa-dropdown-item small { display: block; font-size: 14px; }
 /* ---------- Endstand ---------- */
 
 .podium { padding: var(--s5) var(--s3) 0; margin-bottom: var(--s4); border-radius: var(--radius); overflow: hidden; color: #fff; background: #000; text-align: center; position: relative; isolation: isolate; }
+.podium .logo { width: 84px; margin: 0 auto var(--s3); }
 .podium h2 { font-size: var(--t-xl); }
 .podium > p { color: #dfe7e2; }
 .podium > p:last-child { padding-bottom: var(--s5); }
@@ -285,6 +290,7 @@ wa-dropdown-item small { display: block; font-size: 14px; }
   .buttons wa-button::part(button) { font-size: 18px; }
 }
 @media (max-width: 359px) {
+  .top .logo { display: none; }
   .buttons wa-button::part(button) { font-size: 16px; }
   th, td { padding-inline: 3px; }
   td:nth-child(2) { font-size: 16px; }
@@ -301,6 +307,7 @@ wa-dropdown-item small { display: block; font-size: 14px; }
   .no small { font-size: 14px; }
   .pts { font-size: 34px; }
   .podium h2 { font-size: 36px; }
+  .podium .logo { width: 120px; }
   .name { --max: 30px; }
   .p1 .name { --max: 44px; }
   .crowd .name { --max: 20px; }
@@ -350,6 +357,8 @@ wa-dropdown-item small { display: block; font-size: 14px; }
   .setup .sum { flex: 1; margin: 0; text-align: left; }
   .setup .buttons { flex: 1; margin: 0; }
   .show .top { min-height: 48px; }
+  .top .logo, .show .top .logo { width: 38px; }
+  .podium .logo { display: none; } /* sonst rutscht das Podest aus dem Bild */
   .show .title h1 { font-size: 24px; }
   .show main { padding-block: var(--s2); }
   .fields { grid-auto-rows: minmax(80px, 1fr); gap: var(--s2); }

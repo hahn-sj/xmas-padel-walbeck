@@ -142,7 +142,7 @@ const FLAKES = [[6, 13, 17, 3, 0.4], [17, 20, 23, 14, 0.45], [29, 11, 15, 8, 0.3
 const snowHTML = (speed) => `<div class="snow" aria-hidden="true">${FLAKES.map(([x, size, s, offset, o]) =>
   `<i style="left:${x}%;--size:${size}px;--s:${s * speed}s;--at:${-(performance.now() / 1000 + offset * speed).toFixed(2)}s;opacity:${o}"></i>`).join('')}</div>`;
 
-const topHTML = (title, sub, buttons = '', snow = snowHTML(0.55)) => `<header class="top">${snow}<div class="title"><h1 tabindex="-1">${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${buttons}</header>`;
+const topHTML = (title, sub, buttons = '', snow = snowHTML(0.55)) => `<header class="top">${snow}<span class="logo"></span><div class="title"><h1 tabindex="-1">${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${buttons}</header>`;
 
 const item = (action, iconName, label, attrs = '') => `<wa-dropdown-item value="${action}" ${attrs}>${icon(iconName, 'icon')}${label}</wa-dropdown-item>`;
 const menuHTML = (items) => `<wa-dropdown placement="bottom-end"><button slot="trigger" id="menu" class="icon-btn">${icon('ellipsis-vertical')}<span>Menü</span></button>${items}</wa-dropdown>`;
@@ -320,7 +320,7 @@ function showView() {
 function podiumHTML() {
   const list = standings(state.players, state.rounds).filter((e) => e.games);
   const steps = [1, 2, 3].map((rank) => list.filter((e) => e.rank === rank)).filter((g) => g.length);
-  return `<section class="podium">${snowHTML(1.4)}<h2>Frohe Weihnachten!</h2>
+  return `<section class="podium">${snowHTML(1.4)}<span class="logo"></span><h2>Frohe Weihnachten!</h2>
     ${steps.length ? `<p>Und herzlichen Glückwunsch!</p><ol>${steps.map((g) => `<li class="p${g[0].rank} ${g.length > 2 ? 'crowd' : ''}" style="--word:${Math.max(...g.map((e) => longestWord(e.name)))}">
       ${g.map((e) => `<span class="name">${esc(e.name)}</span>`).join('')}<small>${plural(g[0].points, 'Punkt', 'Punkte')}</small>
       <span class="step"><span class="sr-only">Platz </span>${g[0].rank}</span></li>`).join('')}</ol>` : '<p>Es wurden keine Spiele gewertet.</p>'}</section>`;
