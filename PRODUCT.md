@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Static HTML/CSS/JavaScript (ES modules), no framework, no build step; Web Awesome Free components, Lucide icons and the font vendored locally; installable PWA with service worker, offline after first load; hosted on GitHub Pages (public repo `xmas-padel-walbeck`, published only after the owner's go).
+Static HTML/CSS/JavaScript (ES modules), no framework, no build step; Web Awesome Free components, Lucide icons and the font vendored locally; installable PWA with service worker, offline after first load; hosted on GitHub Pages (public repo `xmas-padel-walbeck`, live from `main`).
 
 ## Users
 
