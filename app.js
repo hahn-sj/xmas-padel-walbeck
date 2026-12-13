@@ -110,8 +110,8 @@ function ask(title, text, choices) {
 
 function clearToast() { toastEl.replaceChildren(); }
 
-function toast(text, undo) {
-  toastEl.innerHTML = `<wa-toast-item variant="success" duration="${undo ? 8000 : 5000}"><span>${text}</span>${undo
+function toast(text, undo, variant = 'success') {
+  toastEl.innerHTML = `<wa-toast-item variant="${variant}" duration="${undo ? 8000 : 5000}">${icon(variant === 'success' ? 'check' : 'triangle-alert', 'icon')}<span>${text}</span>${undo
     ? '<wa-button size="s" appearance="outlined">Rückgängig</wa-button>' : ''}</wa-toast-item>`;
   if (undo) toastEl.querySelector('wa-button').addEventListener('click', () => { clearToast(); undo(); save(); render(); });
 }
@@ -182,7 +182,7 @@ function upNextHTML() {
 
 const pauseHTML = (r) => (r.sitOut.length ? `<p class="pause">${icon('coffee')}<span>Pause: <b>${r.sitOut.map(nameOf).join(', ')}</b></span></p>` : '');
 
-const rowHTML = (m) => `<span class="c">${m.court}</span><span>${team(m.a)}</span><b>${matchDone(m) ? m.score.join(':') : '–'}</b><span>${team(m.b)}</span>`;
+const rowHTML = (m) => `<span class="c"><small>Court</small>${m.court}</span><span>${team(m.a)}</span><b>${matchDone(m) ? m.score.join(':') : '–'}</b><span>${team(m.b)}</span>`;
 const plannedRows = (r) => r.matches.map((m) => `<li><div class="game">${rowHTML(m)}</div></li>`).join('');
 
 function tableHTML(rounds, caption) {
@@ -198,7 +198,7 @@ function tableHTML(rounds, caption) {
       <td>${e.points}</td><td>${e.diff > 0 ? '+' : e.diff < 0 ? '−' : ''}${Math.abs(e.diff)}</td>
       <td>${e.games}</td><td>${e.wins}</td><td>${e.draws}</td><td>${e.losses}</td></tr>`).join('')}</tbody></table>`;
 }
-const liveTable = () => { const r = finished(); return tableHTML(r, r.length ? `Stand nach Runde ${r.length}` : 'Tabelle'); };
+const liveTable = () => { const r = finished(); return tableHTML(r, r.length ? `Stand nach Runde ${r.length}` : 'Noch keine Wertung'); };
 
 // ---------- Ansichten ----------
 
@@ -223,7 +223,7 @@ function setupHTML() {
     <main><div class="form">
       ${field(`<wa-radio-group label="Spielmodus" data-field="mode" value="americano" size="l" hint="Jede Runde neue Partner. Jeder Spieler bekommt die Punkte seines Teams.">
         <wa-radio value="americano">Americano</wa-radio></wa-radio-group>`)}
-      ${field('<wa-textarea id="names" data-field="names" label="Spieler (ein Name pro Zeile)" rows="8" size="l" autocomplete="off" autocapitalize="words" spellcheck="false"></wa-textarea><p class="hint" id="names-hint"></p>')}
+      ${field('<wa-textarea id="names" data-field="names" label="Spieler (ein Name pro Zeile)" rows="8" resize="auto" size="l" autocomplete="off" autocapitalize="words" spellcheck="false"></wa-textarea><p class="hint" id="names-hint"></p>')}
       <div class="two">${field(`<wa-number-input id="courts" data-field="courts" label="Courts" min="1" size="l" value="${s.courts ?? ''}"></wa-number-input>`)}
       ${field(`<wa-number-input id="rounds" data-field="rounds" label="Runden" min="1" size="l" value="${s.rounds ?? ''}"></wa-number-input>`)}</div>
       <wa-switch id="open-end" data-field="end" size="l" ${s.end === 'open' ? 'checked' : ''}>Offenes Ende, ohne feste Rundenzahl</wa-switch>
@@ -257,7 +257,7 @@ function roundView() {
   const go = open ? primary('next', `Ergebnis Court ${open.court} eintragen`)
     : isLast() ? primary('finishLast', 'Endstand anzeigen')
       : (S().end === 'open' ? secondary('finish', 'Turnier beenden') : '') + primary('nextRound', `Runde ${state.current + 2} starten`);
-  return `${topHTML(`Runde ${state.current + 1}${S().end === 'fixed' ? ` von ${S().rounds}` : ''}`, `${done} von ${r.matches.length} Ergebnissen eingetragen`, playButtons())}
+  return `${topHTML(`Runde ${state.current + 1}${S().end === 'fixed' ? ` von ${S().rounds}` : ''}`, `Ergebnisse: ${done} von ${r.matches.length}`, playButtons())}
     <main class="split"><div><ul class="courts">${r.matches.map(courtHTML).join('')}</ul>${pauseHTML(r)}${upNextHTML()}</div>
       <section class="side-table">${liveTable()}</section></main>${goHTML(go)}${navHTML()}`;
 }
@@ -539,7 +539,7 @@ const actions = {
     const p = player(el.dataset.player);
     const revert = () => { el.checked = p.active; return false; };
     if (p.active && activeIds().length <= 4) {
-      toast('Es müssen mindestens 4 Spieler dabei bleiben');
+      toast('Es müssen mindestens 4 Spieler dabei bleiben', null, 'warning');
       return revert();
     }
     if (!await confirmReplan()) return revert();

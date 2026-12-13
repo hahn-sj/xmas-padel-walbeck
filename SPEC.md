@@ -38,7 +38,7 @@ Pro Runde spielen `min(Courts, ⌊aktive Spieler / 4⌋) × 4` Spieler, der Rest
 - Jeder Spieler bekommt die Punkte seines Teams, aufsummiert. Keine Ausgleichspunkte.
 - Sortierung: Punkte → +/− → mehr Siege → mehr Unentschieden → weniger Niederlagen → sonst geteilter Platz.
 - Spalten: Platz, Name, Punkte, +/−, Spiele, S, U, N. Unentschieden zählt nicht als Sieg.
-- Während des Turniers zählen nur **abgeschlossene Runden**. Podest und hervorgehobene Plätze gibt es erst im Endstand.
+- Während des Turniers zählen nur **abgeschlossene Runden**. Die Plätze 1–3 sind in der Tabelle mit schwarzem Kreis markiert, das Podest gibt es erst im Endstand.
 - Ausgestiegene Spieler bleiben ausgegraut mit ihren Punkten in der Tabelle.
 
 ## Turnierende
