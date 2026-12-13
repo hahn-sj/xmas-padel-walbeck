@@ -1,532 +1,645 @@
-import { drawRound, standings } from './logic.js';
+import { drawRound, standings, possibleScores, matchDone, roundDone } from './logic.js';
+import './vendor/webawesome/translations/de.js';
+import './vendor/webawesome/components/button/button.js';
+import './vendor/webawesome/components/dialog/dialog.js';
+import './vendor/webawesome/components/drawer/drawer.js';
+import './vendor/webawesome/components/dropdown/dropdown.js';
+import './vendor/webawesome/components/dropdown-item/dropdown-item.js';
+import './vendor/webawesome/components/icon/icon.js';
+import './vendor/webawesome/components/input/input.js';
+import './vendor/webawesome/components/number-input/number-input.js';
+import './vendor/webawesome/components/radio/radio.js';
+import './vendor/webawesome/components/radio-group/radio-group.js';
+import './vendor/webawesome/components/switch/switch.js';
+import './vendor/webawesome/components/textarea/textarea.js';
+import './vendor/webawesome/components/toast/toast.js';
+import './vendor/webawesome/components/toast-item/toast-item.js';
+import { registerIconLibrary } from './vendor/webawesome/components/icon/library.js';
+
+// Ohne eigene Bibliothek lädt wa-icon die Symbole von einem fremden Server.
+registerIconLibrary('default', { resolver: (n) => `icons/${n}.svg`, mutator: (svg) => svg.setAttribute('fill', 'none') });
 
 const KEY = 'xmas-padel-walbeck';
 const fresh = () => ({
   phase: 'setup', // setup | play | done
-  step: 0,
-  tab: 'runde',
   settings: { mode: 'americano', courts: 3, scoring: 'points', target: 24, end: 'fixed', rounds: 6, schedule: 'round' },
   names: '',
   players: [],
   rounds: [],
   current: 0,
   undo: null, // Auslosung vor „Neu auslosen“, bis das erste Ergebnis eingetragen ist
+  show: null, // Anzeige für Spieler: null | courts | tabelle
 });
 
 let state;
-try { state = JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch { state = fresh(); }
+try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { state = fresh(); }
 const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 
-const app = document.getElementById('app');
-const dialog = document.getElementById('dialog');
-const open = new Set(); // aufgeklappte Bereiche im Turnier-Reiter
-let editingResults = false; // nach dem Endstand sind Ergebnisse erst nach „Ergebnisse bearbeiten“ änderbar
+let view = 'runde'; // runde | tabelle | spiele | spieler; nicht gespeichert, damit die App immer bei der laufenden Runde startet
 
-const MEDALS = ['🥇', '🥈', '🥉'];
+const app = document.getElementById('app');
+const toastEl = document.getElementById('toast');
+const PRESETS = [16, 21, 24, 32];
+const MAX_GRID = 40; // darüber wird das Ergebnis eingetippt statt angetippt
 const S = () => state.settings;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const nameOf = (id) => esc(state.players.find((p) => p.id === id).name);
+const player = (id) => state.players.find((p) => p.id === Number(id));
+const nameOf = (id) => esc(player(id).name);
+const team = (ids, sep = ' & ') => ids.map(nameOf).join(sep);
 const parseNames = (text) => text.split('\n').map((s) => s.trim()).filter(Boolean);
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const icon = (name, slot = '') => `<wa-icon name="${name}" ${slot && `slot="${slot}"`}></wa-icon>`;
+const wide = () => matchMedia('(min-width: 900px)').matches;
+
+const round = () => state.rounds[state.current];
 const started = (r) => r.matches.some((m) => m.score.some((v) => v != null));
-const openCourts = (r) => r.matches.filter((m) => m.score.some((v) => v == null)).map((m) => `Platz ${m.court}`);
+const isLast = () => S().end === 'fixed' && state.current >= S().rounds - 1;
+const finished = () => state.rounds.slice(0, state.current + 1).filter(roundDone);
 const activeIds = () => state.players.filter((p) => p.active).map((p) => p.id);
 const draw = (history = state.rounds) => drawRound(activeIds(), S().courts, history);
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// Bei „Plan vorab“ fehlende Runden bis zur Rundenzahl ergänzen.
+function fillPlan() {
+  if (S().schedule === 'plan') while (state.rounds.length < S().rounds) state.rounds.push(draw());
+}
 
 // Runden nach der aktuellen neu auslosen (nur bei „Plan vorab“ gibt es welche).
 function replan() {
   state.undo = null;
   state.rounds.length = state.current + 1;
-  if (S().schedule === 'plan') while (state.rounds.length < S().rounds) state.rounds.push(draw());
+  fillPlan();
 }
 
 function endTournament() {
   state.rounds.length = Math.min(state.rounds.length, state.current + 1);
   state.phase = 'done';
-  state.tab = 'tabelle';
   state.undo = null;
-  editingResults = false;
 }
 
-// Rückfrage mit eindeutig beschrifteten Knöpfen; Esc oder der erste (sichere) Knopf liefert ''.
+// ---------- Dialoge und Meldungen ----------
+
+// Blatt von unten auf dem Handy, Dialog auf dem Tablet. Räumt sich nach dem Schließen selbst weg.
+function openSheet(title, html, tag = wide() ? 'wa-dialog' : 'wa-drawer') {
+  const el = document.createElement(tag);
+  el.label = title;
+  el.lightDismiss = true;
+  if (tag === 'wa-drawer') el.placement = 'bottom';
+  el.innerHTML = html;
+  el.closed = new Promise((resolve) => el.addEventListener('wa-after-hide', (e) => {
+    if (e.target !== el) return;
+    el.remove();
+    resolve(el.result);
+  }));
+  el.finish = (result) => { el.result = result; el.open = false; return el.closed; };
+  document.body.append(el);
+  el.updateComplete.then(() => { el.open = true; });
+  return el;
+}
+
+// Rückfrage mit eindeutig beschrifteten Knöpfen; Schließen oder der erste (sichere) Knopf liefert ''.
 function ask(title, text, choices) {
-  dialog.innerHTML = `<form method="dialog">
-    <h2 id="dialog-title">${title}</h2><p>${text}</p>
-    <div class="row">${choices.map(([value, label, cls]) => `<button value="${value}" class="${cls}">${label}</button>`).join('')}</div>
-  </form>`;
-  dialog.returnValue = '';
-  dialog.showModal();
-  return new Promise((resolve) => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
+  const el = openSheet(title, `<p>${text}</p><div slot="footer" class="choices">${choices.map(([value, label, variant], i) =>
+    `<wa-button size="l" data-value="${value}" ${variant ? `variant="${variant}"` : 'appearance="outlined"'} ${i ? '' : 'autofocus'}>${label}</wa-button>`).join('')}</div>`, 'wa-dialog');
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-value]');
+    if (b) el.finish(b.dataset.value);
+  });
+  return el.closed.then((v) => v || '');
 }
 
-// Fehlermeldung direkt beim Feld; verschwindet beim nächsten Neuzeichnen.
-function flag(el, text) {
-  el.closest('[data-errors]').querySelector('.error').textContent = text;
-  if (el.matches('input, textarea')) {
-    el.setAttribute('aria-invalid', 'true');
-    el.focus();
-  }
+function clearToast() { toastEl.replaceChildren(); }
+
+function toast(text, undo) {
+  toastEl.innerHTML = `<wa-toast-item variant="success" duration="${undo ? 8000 : 5000}"><span>${text}</span>${undo
+    ? '<wa-button size="s" appearance="outlined">Rückgängig</wa-button>' : ''}</wa-toast-item>`;
+  if (undo) toastEl.querySelector('wa-button').addEventListener('click', () => { clearToast(); undo(); save(); render(); });
+}
+
+// Fehlermeldung direkt beim Feld; verschwindet bei der nächsten Eingabe. Liefert false, damit Aktionen abbrechen.
+function flag(field, text) {
+  const box = field.closest('.field');
+  box.classList.add('invalid');
+  box.querySelector('.error').textContent = text;
+  field.focus();
   return false;
 }
-
-function summary(players) {
-  const s = S();
-  return [
-    'Americano',
-    plural(players, 'Spieler', 'Spieler'),
-    plural(s.courts, 'Platz', 'Plätze'),
-    s.scoring === 'points' ? `auf ${s.target} Punkte` : 'auf Zeit',
-    s.end === 'fixed' ? plural(s.rounds, 'Runde', 'Runden') : 'offenes Ende',
-    s.schedule === 'plan' ? 'Plan vorab' : 'Auslosung Runde für Runde',
-  ].join(' · ');
-}
-
-// ---------- Einrichtung ----------
-
-const STEPS = ['Modus', 'Spieler', 'Plätze', 'Zählweise', 'Runden', 'Auslosung'];
-
-const radio = (field, value, label, disabled = false) => `<label class="choice">
-  <input type="radio" name="${field}" data-field="${field}" value="${value}"
-    ${S()[field] === value ? 'checked' : ''} ${disabled ? 'disabled' : ''}> ${label}</label>`;
-const number = (field, label, min = 1) => `<label class="field">${label}
-  <input type="number" min="${min}" inputmode="numeric" data-field="${field}" value="${S()[field] ?? ''}"></label>`;
-
-function courtHint() {
-  const n = parseNames(state.names).length;
-  const play = Math.min(S().courts || 0, Math.floor(n / 4)) * 4;
-  return `Bei ${n} Spielern spielen pro Runde ${play} auf ${plural(play / 4, 'Platz', 'Plätzen')}`
-    + (n > play ? `, ${n - play} ${n - play === 1 ? 'setzt' : 'setzen'} aus.` : '.');
-}
-
-function setupError(step) {
-  const s = S();
-  if (step === 1) {
-    const names = parseNames(state.names);
-    if (names.length < 4) return `Bitte mindestens 4 Spieler eintragen (bisher ${names.length}).`;
-    const lower = names.map((n) => n.toLowerCase());
-    const dup = names.find((n, i) => lower.indexOf(lower[i]) !== i);
-    if (dup) return `„${dup}“ steht doppelt in der Liste. Bitte einen Namen anpassen, z. B. mit Nachnamen-Initial.`;
-  }
-  if (step === 2 && !(s.courts >= 1)) return 'Bitte mindestens 1 Platz angeben.';
-  if (step === 3 && s.scoring === 'points' && !(s.target >= 1)) return 'Die Punktzahl pro Spiel muss mindestens 1 sein.';
-  if (step === 4 && s.end === 'fixed' && !(s.rounds >= 1)) return 'Bitte mindestens 1 Runde angeben.';
-  return '';
-}
-
-function renderSetup() {
-  const s = S(), st = state.step;
-  const body = [
-    () => `${radio('mode', 'americano', 'Americano')}
-      <p class="hint">Jede Runde neue Partner. Jeder Spieler bekommt die Punkte seines Teams.</p>`,
-    () => `<label class="field" for="names">Ein Name pro Zeile</label>
-      <textarea id="names" data-field="names" rows="12" autocomplete="off">${esc(state.names)}</textarea>
-      <p class="hint" id="count">${plural(parseNames(state.names).length, 'Spieler', 'Spieler')}</p>`,
-    () => `${number('courts', 'Anzahl Plätze')}<p class="hint" id="courtHint">${courtHint()}</p>`,
-    () => `${radio('scoring', 'points', 'Feste Gesamtpunktzahl')}
-      ${s.scoring === 'points' ? `${number('target', 'Punkte pro Spiel')}
-        <p class="hint">Ein Ergebnis eintragen, das andere rechnet die App aus (z. B. 15 : 9).</p>` : ''}
-      ${radio('scoring', 'time', 'Auf Zeit')}
-      ${s.scoring === 'time' ? '<p class="hint">Beide Ergebnisse werden eingetragen.</p>' : ''}`,
-    () => `${radio('end', 'fixed', 'Feste Rundenzahl')}
-      ${s.end === 'fixed' ? number('rounds', 'Anzahl Runden') : ''}
-      ${radio('end', 'open', 'Offenes Ende')}
-      ${s.end === 'open' ? '<p class="hint">Ihr beendet das Turnier, wann ihr wollt.</p>' : ''}`,
-    () => `${radio('schedule', 'round', 'Runde für Runde auslosen')}
-      ${radio('schedule', 'plan', 'Alle Runden vorab auslosen (Plan)', s.end === 'open')}
-      <p class="hint">${s.end === 'open' ? 'Ein Plan vorab geht nur mit fester Rundenzahl.'
-        : 'Beim Plan sieht jeder vorher, wann er mit wem spielt.'}</p>
-      <div class="summary">
-        <h3>Zusammenfassung</h3>
-        <p>${summary(parseNames(state.names).length)}</p>
-        <p class="hint">Modus, Zählweise und Punktzahl lassen sich nach dem Start nicht mehr ändern.</p>
-      </div>`,
-  ][st]();
-  app.innerHTML = `<section class="card setup" data-errors>
-    <h2>${STEPS[st]}</h2>
-    ${body}
-    <p class="error" role="alert"></p>
-    <div class="row nav">
-      <span class="progress">Schritt ${st + 1} von ${STEPS.length}</span>
-      ${st ? '<button class="secondary" data-action="back">Zurück</button>' : ''}
-      ${st < STEPS.length - 1 ? '<button data-action="next">Weiter</button>'
-        : '<button data-action="start">Turnier starten</button>'}
-    </div></section>`;
-}
-
-// ---------- Turnier ----------
-
-const teamHTML = (ids) => ids.map((id) => `<span>${nameOf(id)}</span>`).join('');
-
-const scoreCell = (ri, mi, side, editable) => {
-  const m = state.rounds[ri].matches[mi], v = m.score[side];
-  const team = (side ? m.b : m.a).map(nameOf).join(' und ');
-  return editable
-    ? `<input class="score" type="number" min="0" ${S().scoring === 'points' ? `max="${S().target}"` : ''}
-        inputmode="numeric" enterkeyhint="next" data-score="${ri},${mi},${side}" value="${v ?? ''}"
-        aria-label="Punkte ${team}, Platz ${m.court}">`
-    : `<span class="score">${v ?? '–'}</span>`;
+const clearFlag = (el) => {
+  const box = el.closest?.('.field.invalid');
+  if (!box) return;
+  box.classList.remove('invalid');
+  box.querySelector('.error').textContent = '';
 };
+const field = (control) => `<div class="field">${control}<p class="error" role="alert"></p></div>`;
 
-function matchesHTML(ri, editable) {
-  const r = state.rounds[ri];
-  return r.matches.map((m, mi) => `<div class="match" data-errors>
-      <span class="court">Platz ${m.court}</span>
-      <div class="team">${teamHTML(m.a)}</div>
-      ${scoreCell(ri, mi, 0, editable)}<span class="colon" aria-hidden="true">:</span>${scoreCell(ri, mi, 1, editable)}
-      <div class="team right">${teamHTML(m.b)}</div>
-      <p class="error" role="alert"></p>
-    </div>`).join('')
-    + (r.sitOut.length ? `<div class="match pause"><span class="court">Pause</span>
-      <div class="team">${r.sitOut.map(nameOf).join(', ')}</div></div>` : '');
+// „Plan vorab“: Die noch nicht gespielten Runden ändern sich, das darf nicht stillschweigend passieren.
+async function confirmReplan(title = 'Restliche Runden neu auslosen?', label = 'Neu auslosen',
+  text = `Der Plan ab Runde ${state.current + 2} wird neu ausgelost. Gespielte Runden und die laufende Runde bleiben.`) {
+  if (S().schedule !== 'plan' || state.rounds.length <= state.current + 1) return true;
+  return await ask(title, text, [['', 'Abbrechen'], ['ok', label, 'brand']]) === 'ok';
 }
 
-function redrawHTML() {
-  if (started(state.rounds[state.current])) return '';
-  return `${state.undo ? '<button class="secondary small" data-action="undoRedraw">Vorherige Auslosung</button>' : ''}
-    <button class="secondary small" data-action="redraw">Neu auslosen</button>`;
+// ---------- Bausteine der Oberfläche ----------
+
+const NAV = [['runde', 'circle-dot', 'Runde'], ['tabelle', 'list-ordered', 'Tabelle'], ['spiele', 'clipboard-list', 'Spiele'], ['spieler', 'users', 'Spieler']];
+const navHTML = () => `<nav class="nav" aria-label="Bereiche">${NAV.map(([v, i, label]) =>
+  `<button id="nav-${v}" data-action="view" data-view="${v}" ${v === view ? 'aria-current="page"' : ''}>${icon(i)}${label}</button>`).join('')}</nav>`;
+
+const topHTML = (title, sub, buttons = '') => `<header class="top"><div class="title"><h1 tabindex="-1">${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${buttons}</header>`;
+
+const item = (action, iconName, label, attrs = '') => `<wa-dropdown-item value="${action}" ${attrs}>${icon(iconName, 'icon')}${label}</wa-dropdown-item>`;
+const menuHTML = (items) => `<wa-dropdown placement="bottom-end"><button slot="trigger" id="menu" class="icon-btn">${icon('ellipsis-vertical')}<span>Menü</span></button>${items}</wa-dropdown>`;
+
+function playButtons() {
+  return `<button id="show" class="icon-btn" data-action="show" aria-label="Anzeige für Spieler">${icon('monitor')}<span>Anzeige</span></button>${menuHTML(`
+    ${item('redraw', 'shuffle', started(round()) ? 'Neu auslosen <small>nur vor dem ersten Ergebnis</small>' : `Runde ${state.current + 1} neu auslosen`, started(round()) ? 'disabled' : '')}
+    ${state.undo ? item('undoRedraw', 'undo-2', 'Vorherige Auslosung') : ''}
+    ${item('settings', 'settings', 'Courts und Rundenzahl')}
+    ${item('finish', 'flag', 'Turnier beenden')}
+    ${item('reset', 'rotate-ccw', 'Neues Turnier', 'variant="danger"')}`)}`;
 }
 
-function roundActionsHTML() {
-  const missing = openCourts(state.rounds[state.current]);
-  const last = S().end === 'fixed' && state.current >= S().rounds - 1;
-  const status = missing.length ? `<p class="hint">Noch offen: ${missing.join(', ')}</p>` : '';
-  if (last) {
-    return missing.length ? `${status}<p class="hint">Letzte Runde: Nach dem letzten Ergebnis erscheint der Endstand.</p>`
-      : '<button data-action="finishLast">Endstand anzeigen</button>';
-  }
-  return `${status}<button data-action="nextRound" ${missing.length ? 'disabled' : ''}>Nächste Runde</button>`;
+const goHTML = (buttons, note = '') => `<div class="go">${note}<div class="buttons">${buttons}</div></div>`;
+const primary = (action, label) => `<wa-button id="go" variant="brand" size="l" data-action="${action}">${label}</wa-button>`;
+const secondary = (action, label) => `<wa-button size="l" appearance="outlined" data-action="${action}">${label}</wa-button>`;
+
+function courtHTML(m, mi) {
+  const [x, y] = m.score, done = matchDone(m);
+  const label = `Court ${m.court}: ${team(m.a, ' und ')} gegen ${team(m.b, ' und ')}. ${done ? `${x} zu ${y}, ändern` : 'Ergebnis eintragen'}`;
+  return `<li><button id="court-${mi}" class="court ${done ? 'done' : ''}" data-action="score" data-match="${state.current},${mi}" aria-label="${label}">
+    <span class="no"><small>Court</small>${m.court}</span>
+    <span class="teams"><span class="team ${x > y ? 'win' : ''}">${team(m.a)}</span><span class="net"></span><span class="team ${y > x ? 'win' : ''}">${team(m.b)}</span></span>
+    ${done ? `<span class="result"><span class="pts ${x > y ? 'win' : ''}">${x}</span><span class="net"></span><span class="pts ${y > x ? 'win' : ''}">${y}</span></span>`
+      : `<span class="enter">${icon('plus')}Ergebnis</span>`}
+  </button></li>`;
 }
 
-function nextPlannedHTML() {
+function upNextHTML() {
   const next = state.rounds[state.current + 1];
   if (!next) return '';
-  return `<div class="preview"><h3>Danach: Runde ${state.current + 2}</h3><ul>
-    ${next.matches.map((m) => `<li><b>Platz ${m.court}:</b> ${m.a.map(nameOf).join(' & ')} gegen ${m.b.map(nameOf).join(' & ')}</li>`).join('')}
-    ${next.sitOut.length ? `<li><b>Pause:</b> ${next.sitOut.map(nameOf).join(', ')}</li>` : ''}
-  </ul></div>`;
+  return `<section class="next"><h2>Als Nächstes: Runde ${state.current + 2}</h2><ul class="list">${plannedRows(next)}</ul>${pauseHTML(next)}</section>`;
 }
 
-function roundHTML() {
-  return `<div class="head">
-      <h2 tabindex="-1">Runde ${state.current + 1}${S().end === 'fixed' ? ` von ${S().rounds}` : ''}</h2>
-      <div id="redraw">${redrawHTML()}</div>
-    </div>
-    ${matchesHTML(state.current, true)}
-    <div class="row" id="round-actions">${roundActionsHTML()}</div>
-    ${nextPlannedHTML()}`;
-}
+const pauseHTML = (r) => (r.sitOut.length ? `<p class="pause">${icon('coffee')}<span>Pause: <b>${r.sitOut.map(nameOf).join(', ')}</b></span></p>` : '');
 
-function podiumHTML(list) {
-  const top = list.filter((e) => e.games && e.rank <= 3);
-  return `<section class="podium" aria-labelledby="podium-title">
-    <h2 id="podium-title" tabindex="-1">Endstand</h2>
-    ${top.length ? `<ol>${top.map((e) => `<li class="p${e.rank}">
-        <span class="medal" aria-hidden="true">${MEDALS[e.rank - 1]}</span>
-        <span class="who"><span class="sr-only">${e.rank}. Platz: </span>${esc(e.name)}</span>
-        <span class="pts">${e.points} Pkt</span>
-      </li>`).join('')}</ol>` : '<p>Es wurden keine Spiele gewertet.</p>'}
-    <p class="greet"><span aria-hidden="true">❄</span> Frohe Weihnachten! <span aria-hidden="true">❄</span></p>
-  </section>`;
-}
+const rowHTML = (m) => `<span class="c">${m.court}</span><span>${team(m.a)}</span><b>${matchDone(m) ? m.score.join(':') : '–'}</b><span>${team(m.b)}</span>`;
+const plannedRows = (r) => r.matches.map((m) => `<li><div class="game">${rowHTML(m)}</div></li>`).join('');
 
-function tableHTML() {
-  const list = standings(state.players, state.rounds);
-  const any = list.some((e) => e.games);
-  return `${state.phase === 'done' ? podiumHTML(list) : '<h2>Tabelle</h2>'}
-    ${any ? '' : '<p class="hint">Noch keine Ergebnisse. Die Tabelle füllt sich nach dem ersten Spiel.</p>'}
-    <table>
-      <thead><tr><th scope="col">Platz</th><th scope="col" class="name">Name</th>
-        <th scope="col"><abbr title="Punkte">Pkt</abbr></th><th scope="col"><abbr title="Punktdifferenz">+/−</abbr></th>
-        <th scope="col"><abbr title="Spiele">Sp</abbr></th><th scope="col"><abbr title="Siege">S</abbr></th>
-        <th scope="col"><abbr title="Unentschieden">U</abbr></th><th scope="col"><abbr title="Niederlagen">N</abbr></th></tr></thead>
-      <tbody>${list.map((e) => `<tr class="${any && e.rank <= 3 ? `top${e.rank}` : ''}${e.active ? '' : ' inactive'}">
-        <td class="rank">${any ? e.rank : '–'}</td>
-        <td class="name">${any && e.rank <= 3 ? `<span aria-hidden="true">${MEDALS[e.rank - 1]}</span> ` : ''}${esc(e.name)}${e.active ? '' : ' <small>(inaktiv)</small>'}</td>
-        <td><b>${e.points}</b></td><td>${e.diff > 0 ? '+' : ''}${e.diff}</td>
-        <td>${e.games}</td><td>${e.wins}</td><td>${e.draws}</td><td>${e.losses}</td>
-      </tr>`).join('')}</tbody>
-    </table>
-    <p class="legend">Pkt Punkte · +/− Punktdifferenz · Sp Spiele · S Siege · U Unentschieden · N Niederlagen</p>`;
-}
-
-const section = (id, title, body) => `<details data-section="${id}" ${open.has(id) ? 'open' : ''}>
-  <summary><h2>${title}</h2></summary><div class="section-body">${body}</div></details>`;
-
-function tournamentHTML() {
-  const s = S(), done = state.phase === 'done';
-  const idx = state.rounds.map((_, i) => i);
-  const past = done ? idx : idx.filter((i) => i < state.current);
-  const planned = done ? [] : idx.filter((i) => i > state.current);
-  const parts = [`<p class="summary-line">${summary(state.players.length)}</p>`];
-  if (!done) {
-    parts.push(section('settings', 'Plätze und Runden', `<div data-errors>
-      ${number('courts', 'Plätze')}
-      ${s.end === 'fixed' ? `${number('rounds', 'Runden (nur erhöhen)', s.rounds)}
-        <button class="secondary" data-action="openEnd">Auf offenes Ende umstellen</button>`
-        : '<p>Offenes Ende: Ihr beendet das Turnier, wann ihr wollt.</p>'}
-      <p class="error" role="alert"></p>
-      <p class="hint">Änderungen gelten ab der nächsten Runde.</p></div>`));
-    parts.push(section('players', `Spieler (${activeIds().length} aktiv)`, `<div data-errors>
-      <ul class="players">${state.players.map((p) => `<li class="${p.active ? '' : 'inactive'}">
-        <input class="player-name" value="${esc(p.name)}" data-player="${p.id}" aria-label="Name von ${esc(p.name)}" autocomplete="off">
-        <button class="secondary small" data-action="togglePlayer" data-id="${p.id}">${p.active ? 'Deaktivieren' : 'Aktivieren'}</button>
-      </li>`).join('')}</ul>
-      <form data-form="addPlayer" class="row add">
-        <input id="newPlayer" placeholder="Name" aria-label="Neuer Spieler" autocomplete="off">
-        <button>Hinzufügen</button>
-      </form>
-      <p class="error" role="alert"></p>
-      <p class="hint">Namen lassen sich direkt ändern. Deaktivierte Spieler behalten ihre Punkte.</p></div>`));
+function tableHTML(rounds, caption) {
+  if (!rounds.some((r) => r.matches.some(matchDone))) {
+    return `<h2>${caption}</h2><p class="empty">Die Tabelle füllt sich, sobald alle Ergebnisse der ersten Runde eingetragen sind.</p>`;
   }
-  if (planned.length) {
-    parts.push(section('plan', `Plan (${plural(planned.length, 'Runde', 'Runden')})`,
-      planned.map((i) => `<h3>Runde ${i + 1}</h3>${matchesHTML(i, false)}`).join('')));
-  }
-  if (past.length) {
-    const editable = !done || editingResults;
-    parts.push(section('results', done ? 'Ergebnisse' : 'Ergebnisse korrigieren', `
-      ${editable ? '' : '<button class="secondary" data-action="editResults">Ergebnisse bearbeiten</button>'}
-      ${past.map((i) => `<h3>Runde ${i + 1}</h3>${matchesHTML(i, editable)}`).join('')}`));
-  }
-  if (!done) parts.push('<div class="row"><button class="secondary" data-action="finish">Turnier beenden</button></div>');
-  parts.push(`<div class="danger-zone">
-    <h2>Neues Turnier</h2>
-    <p class="hint">Löscht alle Spieler und Ergebnisse dieses Turniers.</p>
-    <button class="danger" data-action="reset">Neues Turnier anlegen</button>
-  </div>`);
-  return parts.join('');
+  const head = [['Platz', ''], ['Name', ''], ['Pkt', 'Punkte'], ['+/−', 'Punktdifferenz'], ['Sp', 'Spiele'], ['S', 'Siege'], ['U', 'Unentschieden'], ['N', 'Niederlagen']];
+  return `<h2 id="table-title">${caption}</h2>
+    <table aria-labelledby="table-title"><thead><tr>${head.map(([h, full]) => `<th scope="col">${full ? `<abbr title="${full}">${h}</abbr>` : h}</th>`).join('')}</tr></thead>
+    <tbody>${standings(state.players, rounds).map((e) => `<tr class="${e.active ? '' : 'inactive'}">
+      <td><span class="rank r${e.rank}">${e.rank}</span></td>
+      <td>${esc(e.name)}${e.active ? '' : ' <small>nicht mehr dabei</small>'}</td>
+      <td>${e.points}</td><td>${e.diff > 0 ? '+' : e.diff < 0 ? '−' : ''}${Math.abs(e.diff)}</td>
+      <td>${e.games}</td><td>${e.wins}</td><td>${e.draws}</td><td>${e.losses}</td></tr>`).join('')}</tbody></table>`;
+}
+const liveTable = () => { const r = finished(); return tableHTML(r, r.length ? `Stand nach Runde ${r.length}` : 'Tabelle'); };
+
+// ---------- Ansichten ----------
+
+const setupTarget = () => (S().scoring === 'time' ? 'zeit' : PRESETS.includes(S().target) && !customTarget ? String(S().target) : 'andere');
+let customTarget = false;
+
+function setupSummary() {
+  const n = parseNames(state.names).length, s = S();
+  if (n < 4) return 'Tragt mindestens 4 Spieler ein.';
+  const used = Math.min(s.courts || 0, Math.floor(n / 4)), pause = n - used * 4;
+  return `${n} Spieler, ${s.end === 'fixed' ? plural(s.rounds || 0, 'Runde', 'Runden') : 'offenes Ende'}. ${pause ? `Pro Runde ${pause === 1 ? 'pausiert einer' : `pausieren ${pause}`}.` : 'Niemand pausiert.'}${
+    used < s.courts ? ` ${plural(used, 'Court wird', 'Courts werden')} genutzt.` : ''}`;
 }
 
+function duplicate(names) {
+  return names.find((n, i) => names.findIndex((o) => same(o, n)) !== i);
+}
+
+function setupHTML() {
+  const s = S(), segment = (value, label) => `<wa-radio appearance="button" value="${value}">${label}</wa-radio>`;
+  return `${topHTML('Neues Turnier', 'X-Mas Padel Walbeck')}
+    <main><div class="form">
+      ${field(`<wa-radio-group label="Spielmodus" data-field="mode" value="americano" size="l" hint="Jede Runde neue Partner. Jeder Spieler bekommt die Punkte seines Teams.">
+        <wa-radio value="americano">Americano</wa-radio></wa-radio-group>`)}
+      ${field('<wa-textarea id="names" data-field="names" label="Spieler (ein Name pro Zeile)" rows="8" size="l" autocomplete="off" autocapitalize="words" spellcheck="false"></wa-textarea><p class="hint" id="names-hint"></p>')}
+      <div class="two">${field(`<wa-number-input id="courts" data-field="courts" label="Courts" min="1" size="l" value="${s.courts ?? ''}"></wa-number-input>`)}
+      ${field(`<wa-number-input id="rounds" data-field="rounds" label="Runden" min="1" size="l" value="${s.rounds ?? ''}"></wa-number-input>`)}</div>
+      <wa-switch id="open-end" data-field="end" size="l" ${s.end === 'open' ? 'checked' : ''}>Offenes Ende, ohne feste Rundenzahl</wa-switch>
+      ${field(`<wa-radio-group label="Punkte pro Spiel" data-field="preset" orientation="horizontal" size="l" value="${setupTarget()}">
+        ${PRESETS.map((p) => segment(p, p)).join('')}${segment('andere', 'Andere')}${segment('zeit', 'Zeit')}</wa-radio-group><p class="hint" id="target-hint"></p>`)}
+      ${field(`<wa-number-input id="target" data-field="target" label="Eigene Punktzahl" min="1" size="l" value="${s.target ?? ''}"></wa-number-input>`)}
+      ${field(`<wa-radio-group id="schedule" label="Auslosung" data-field="schedule" orientation="horizontal" size="l" value="${s.schedule}">
+        ${segment('round', 'Runde für Runde')}${segment('plan', 'Plan vorab')}</wa-radio-group><p class="hint" id="schedule-hint"></p>`)}
+    </div></main>
+    ${goHTML(primary('start', 'Turnier starten'), '<p class="sum" id="sum"></p>')}`;
+}
+
+// Alles, was von den Eingaben abhängt; die Felder selbst bleiben stehen, damit Fokus und Cursor bleiben.
+function refreshSetup() {
+  const s = S(), names = parseNames(state.names), dup = duplicate(names), $ = (id) => app.querySelector(`#${id}`);
+  $('names-hint').textContent = dup ? `„${dup}“ steht doppelt in der Liste.` : `${names.length} Spieler erkannt`;
+  $('names-hint').classList.toggle('warn', Boolean(dup));
+  $('rounds').closest('.field').hidden = s.end === 'open';
+  $('target').closest('.field').hidden = setupTarget() !== 'andere';
+  $('target-hint').textContent = s.scoring === 'time' ? 'Ohne Uhr: Ihr tragt ein, wie es nach Ablauf eurer Zeit steht.'
+    : `Beide Teams teilen sich die Punkte${s.target >= 1 ? `, zum Beispiel ${Math.ceil(s.target * 0.6)}:${s.target - Math.ceil(s.target * 0.6)}` : ''}. Nach dem Start nicht mehr änderbar.`;
+  $('schedule').querySelector('[value=plan]').disabled = s.end === 'open';
+  $('schedule').value = s.schedule;
+  $('schedule-hint').textContent = s.end === 'open' ? 'Ein Plan vorab geht nur mit fester Rundenzahl.'
+    : s.schedule === 'plan' ? 'Alle Runden stehen vorher fest und sind unter „Spiele“ zu sehen.' : 'Jede Runde wird erst ausgelost, wenn sie beginnt.';
+  $('sum').textContent = setupSummary();
+}
+
+function roundView() {
+  const r = round(), open = r.matches.find((m) => !matchDone(m)), done = r.matches.filter(matchDone).length;
+  const go = open ? primary('next', `Ergebnis Court ${open.court} eintragen`)
+    : isLast() ? primary('finishLast', 'Endstand anzeigen')
+      : (S().end === 'open' ? secondary('finish', 'Turnier beenden') : '') + primary('nextRound', `Runde ${state.current + 2} starten`);
+  return `${topHTML(`Runde ${state.current + 1}${S().end === 'fixed' ? ` von ${S().rounds}` : ''}`, `${done} von ${r.matches.length} Ergebnissen eingetragen`, playButtons())}
+    <main class="split"><div><ul class="courts">${r.matches.map(courtHTML).join('')}</ul>${pauseHTML(r)}${upNextHTML()}</div>
+      <section class="side-table">${liveTable()}</section></main>${goHTML(go)}${navHTML()}`;
+}
+
+const LEGEND = '<p class="note">Pkt Punkte, +/− Punktdifferenz, Sp Spiele, S Siege, U Unentschieden, N Niederlagen</p>';
+
+function tableView() {
+  const running = roundDone(round()) ? '' : `<p class="note">Runde ${state.current + 1} zählt, sobald alle Ergebnisse eingetragen sind.</p>`;
+  return `${topHTML('Tabelle', 'X-Mas Padel Walbeck', playButtons())}<main><div>${liveTable()}${finished().length ? running + LEGEND : ''}</div></main>${navHTML()}`;
+}
+
+function gamesView() {
+  const done = state.phase === 'done', upto = Math.min(state.current, state.rounds.length - 1);
+  const section = (i, extra, rows) => `<h2>Runde ${i + 1}${extra && ` <small>${extra}</small>`}</h2><ul class="list">${rows}</ul>${pauseHTML(state.rounds[i])}`;
+  const played = [];
+  for (let i = upto; i >= 0; i--) {
+    played.push(section(i, !done && i === state.current ? 'läuft' : '', state.rounds[i].matches.map((m, mi) => `<li><button id="game-${i}-${mi}" class="game" data-action="score" data-match="${i},${mi}"
+      aria-label="Runde ${i + 1}, Court ${m.court}: ${team(m.a, ' und ')} gegen ${team(m.b, ' und ')}. ${matchDone(m) ? `${m.score[0]} zu ${m.score[1]}, ändern` : 'Ergebnis eintragen'}">${rowHTML(m)}</button></li>`).join('')));
+  }
+  const planned = done ? [] : state.rounds.slice(state.current + 1).map((r, k) => section(state.current + 1 + k, 'geplant', plannedRows(r)));
+  const back = `<button id="back" class="icon-btn back" data-action="view" data-view="runde">${icon('arrow-left')}<span>Endstand</span></button>`;
+  return `${done ? topHTML('Spiele', 'Antippen zum Korrigieren', back) : topHTML('Spiele', 'Antippen zum Ändern', playButtons())}
+    <main><div class="games">${played.join('')}${planned.join('')}</div></main>${done ? '' : navHTML()}`;
+}
+
+function playersView() {
+  const stats = new Map(standings(state.players, finished()).map((e) => [e.id, e]));
+  const inRound = new Set(round().matches.flatMap((m) => [...m.a, ...m.b]));
+  const info = (p) => {
+    const e = stats.get(p.id), sum = `${plural(e.games, 'Spiel', 'Spiele')}, ${plural(e.points, 'Punkt', 'Punkte')}`;
+    return p.active ? sum : inRound.has(p.id) && !roundDone(round()) ? `spielt Runde ${state.current + 1} noch zu Ende` : `nicht mehr dabei, ${sum}`;
+  };
+  return `${topHTML('Spieler', `${activeIds().length} spielen mit`, playButtons())}
+    <main><div>
+      <form class="add" data-form="addPlayer" novalidate>${field('<wa-input id="new-player" label="Spieler hinzufügen" placeholder="Name" size="l" autocomplete="off" autocapitalize="words"></wa-input>')}
+        <wa-button type="submit" variant="brand" size="l">Hinzufügen</wa-button></form>
+      <ul class="list players">${state.players.map((p) => `<li class="${p.active ? '' : 'inactive'}"><span class="who">${esc(p.name)}<small>${info(p)}</small></span>
+        <button id="rename-${p.id}" class="icon-btn plain" data-action="rename" data-id="${p.id}" aria-label="${esc(p.name)} umbenennen">${icon('pencil')}</button>
+        <wa-switch id="active-${p.id}" size="l" data-player="${p.id}" ${p.active ? 'checked' : ''}><span class="sr-only">${esc(p.name)} spielt mit</span></wa-switch></li>`).join('')}</ul>
+      <p class="note">Änderungen gelten ab der nächsten Runde. Wer aussteigt, behält seine Punkte.</p>
+    </div></main>${navHTML()}`;
+}
+
+// Längstes Stück ohne Umbruchstelle: bestimmt, wie groß ein Name höchstens gesetzt werden kann.
+const longestWord = (name) => Math.max(...name.split(/[\s-]+/).map((w) => w.length + 1));
+
+// Nur zum Lesen: große Namen für alle, die um das Gerät herumstehen.
+function showView() {
+  const r = round(), courts = state.show === 'courts';
+  const names = state.players.map((p) => p.name);
+  const sizes = `--name:${Math.max(8, ...names.map((n) => n.length))};--word:${Math.max(8, ...names.map(longestWord))}`;
+  return `${topHTML(`Runde ${state.current + 1}${S().end === 'fixed' ? ` von ${S().rounds}` : ''}`, '')}
+    <main>${courts ? `<ul class="fields ${r.matches.length > 3 ? 'many' : ''}" style="${sizes}">${r.matches.map((m) => `<li class="field-court">
+        <div class="half">${m.a.map((id) => `<span>${nameOf(id)}</span>`).join('')}</div><div class="vnet"></div>
+        <div class="half">${m.b.map((id) => `<span>${nameOf(id)}</span>`).join('')}</div>
+        <span class="num">Court ${m.court}</span>${matchDone(m) ? `<span class="fin">${m.score.join(':')}</span>` : ''}</li>`).join('')}</ul>`
+      : `<div class="big-table">${liveTable()}</div>`}</main>
+    <div class="bar"><p>${courts && r.sitOut.length ? `Pause: <b>${r.sitOut.map(nameOf).join(', ')}</b>` : ''}</p>
+      <wa-button id="show-toggle" size="l" data-action="showToggle">${courts ? 'Tabelle' : 'Courts'}</wa-button>
+      <wa-button size="l" data-action="showExit">${icon('lock', 'start')}Verwalten</wa-button></div>`;
+}
+
+function podiumHTML() {
+  const list = standings(state.players, state.rounds).filter((e) => e.games);
+  const steps = [1, 2, 3].map((rank) => list.filter((e) => e.rank === rank)).filter((g) => g.length);
+  return `<section class="podium"><h2>Frohe Weihnachten!</h2>
+    ${steps.length ? `<p>Und herzlichen Glückwunsch!</p><ol>${steps.map((g) => `<li class="p${g[0].rank} ${g.length > 2 ? 'crowd' : ''}" style="--word:${Math.max(...g.map((e) => longestWord(e.name)))}">
+      ${g.map((e) => `<span class="name">${esc(e.name)}</span>`).join('')}<small>${plural(g[0].points, 'Punkt', 'Punkte')}</small>
+      <span class="step"><span class="sr-only">Platz </span>${g[0].rank}</span></li>`).join('')}</ol>` : '<p>Es wurden keine Spiele gewertet.</p>'}</section>`;
+}
+
+function finalView() {
+  const menu = menuHTML(`${state.rounds.length ? item('games', 'pencil', 'Ergebnisse korrigieren') : ''}${item('reset', 'rotate-ccw', 'Neues Turnier', 'variant="danger"')}`);
+  return `${topHTML('Endstand', 'X-Mas Padel Walbeck', menu)}
+    <main class="final">${podiumHTML()}${state.rounds.length ? `<div>${tableHTML(state.rounds, 'Tabelle')}${LEGEND}</div>` : ''}</main>
+    ${goHTML(secondary('resume', 'Noch eine Runde') + primary('again', 'Neu, gleiche Spieler'))}`;
+}
+
+// Frisch gezeichnete Web-Awesome-Elemente nehmen den Fokus erst an, wenn sie fertig aufgebaut sind.
+async function focusOn(el) {
+  await el?.updateComplete;
+  el?.focus({ preventScroll: true });
+}
+
+let lastScreen = '';
 function render() {
-  document.body.dataset.tab = state.tab;
-  if (state.phase === 'setup') return renderSetup();
-  const done = state.phase === 'done';
-  const tabs = done ? [['tabelle', 'Endstand'], ['turnier', 'Turnier']]
-    : [['runde', 'Runde'], ['tabelle', 'Tabelle'], ['turnier', 'Turnier']];
-  app.innerHTML = `<nav class="tabs" aria-label="Ansicht">${tabs.map(([t, label]) => `<button class="tab-${t}"
-      data-action="tab" data-tab="${t}" aria-pressed="${state.tab === t}">${label}</button>`).join('')}</nav>
-    ${state.tab === 'turnier' ? `<section class="card turnier">${tournamentHTML()}</section>`
-      : `<div class="play ${done ? '' : 'split'}">
-          ${done ? '' : `<section class="card" id="panel-round">${roundHTML()}</section>`}
-          <section class="card" id="panel-table">${tableHTML()}
-            ${done ? '<div class="row"><button class="secondary" data-action="resume">Weiterspielen: eine Runde mehr</button></div>' : ''}
-          </section>
-        </div>`}`;
-}
-
-// Nach einer Ergebnis-Eingabe nur Tabelle und Knöpfe neu zeichnen, damit der Fokus im Eingabefeld bleibt.
-function refreshLive() {
-  for (const [sel, html] of [['#panel-table', tableHTML], ['#round-actions', roundActionsHTML], ['#redraw', redrawHTML]]) {
-    const el = app.querySelector(sel);
-    if (el) el.innerHTML = html();
+  const screen = state.phase === 'setup' ? 'setup' : state.phase === 'done' ? (view === 'spiele' ? 'spiele-done' : 'final') : state.show ? 'show' : view;
+  const scroll = app.querySelector('main')?.scrollTop ?? 0, focus = app.contains(document.activeElement) && document.activeElement.id;
+  app.className = screen;
+  document.body.classList.toggle('dark', screen === 'show');
+  app.innerHTML = { setup: setupHTML, final: finalView, show: showView, runde: roundView, tabelle: tableView, spiele: gamesView, 'spiele-done': gamesView, spieler: playersView }[screen]();
+  if (screen === 'setup') {
+    app.querySelector('#names').value = state.names;
+    refreshSetup();
   }
+  if (screen === lastScreen) app.querySelector('main').scrollTop = scroll;
+  lastScreen = screen;
+  if (focus) focusOn(document.getElementById(focus));
+  keepAwake();
 }
 
-function onScore(el) {
-  const [ri, mi, side] = el.dataset.score.split(',').map(Number);
-  const m = state.rounds[ri].matches[mi];
-  const s = S(), points = s.scoring === 'points';
-  const raw = el.value.trim(), v = raw === '' ? null : Number(raw);
-  const err = v !== null && !(Number.isInteger(v) && v >= 0) ? 'Bitte eine ganze Zahl ab 0 eintragen.'
-    : points && v > s.target ? `Höchstens ${s.target} Punkte pro Team.` : '';
-  el.closest('[data-errors]').querySelector('.error').textContent = err;
-  if (err) {
-    el.setAttribute('aria-invalid', 'true');
-    m.score[side] = null;
-    if (points) m.score[1 - side] = null;
-  } else {
-    el.removeAttribute('aria-invalid');
-    m.score[side] = v;
-    if (points) {
-      m.score[1 - side] = v === null ? null : s.target - v;
-      const other = app.querySelector(`[data-score="${ri},${mi},${1 - side}"]`);
-      other.value = m.score[1 - side] ?? '';
-      other.removeAttribute('aria-invalid');
+// ---------- Ergebnis eintragen ----------
+
+function scoreSheet(ri, mi) {
+  const m = state.rounds[ri].matches[mi], s = S();
+  const grid = s.scoring === 'points' && s.target <= MAX_GRID;
+  const pick = ([x, y], cls = '') => `<button type="button" class="pick ${cls}" data-score="${x},${y}" aria-pressed="${m.score[0] === x && m.score[1] === y}">${
+    cls ? 'Unentschieden ' : ''}<span class="${x > y ? 'hi' : ''}">${x}</span> : <span class="${y > x ? 'hi' : ''}">${y}</span></button>`;
+  const remove = matchDone(m) && ri === state.current && state.phase === 'play'
+    ? `<wa-button class="remove" appearance="plain" variant="danger" data-remove>${icon('trash-2', 'start')}Ergebnis löschen</wa-button>` : '';
+  const input = (side) => field(`<wa-number-input data-side="${side}" label="${team(side ? m.b : m.a)}" min="0" ${s.scoring === 'points' ? `max="${s.target}"` : ''} size="l" value="${m.score[side] ?? ''}"></wa-number-input>`);
+  const options = grid && possibleScores(s.target);
+  const el = openSheet(grid ? `Court ${m.court}: Wer hat gewonnen?` : `Court ${m.court}: Punkte eintragen`, grid
+    ? `<section aria-label="${team(m.a, ' und ')} gewinnt"><h3>${team(m.a)}</h3><div class="grid">${options.a.map((o) => pick(o)).join('')}</div></section>
+       ${options.draw ? pick(options.draw, 'draw') : ''}
+       <section aria-label="${team(m.b, ' und ')} gewinnt"><h3>${team(m.b)}</h3><div class="grid">${options.b.map((o) => pick(o)).join('')}</div></section>${remove}`
+    : `<form class="typed" novalidate>${input(0)}${input(1)}<wa-button type="submit" variant="brand" size="l">Speichern</wa-button></form>${remove}`);
+
+  const store = (score) => {
+    if (el.stored) return; // Doppeltipp, während das Blatt zugeht: sonst merkt sich „Rückgängig“ das neue Ergebnis
+    el.stored = true;
+    const before = m.score;
+    m.score = score;
+    if (started(round())) state.undo = null;
+    save();
+    render();
+    const text = `${state.phase === 'done' || ri !== state.current ? `Runde ${ri + 1}, ` : ''}Court ${m.court}: ${score[0] == null ? 'gelöscht' : score.join(':')}`;
+    el.finish().then(() => focusOn(app.querySelector(`#go, #game-${ri}-${mi}`)));
+    toast(text, () => { m.score = before; });
+  };
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-score]');
+    if (b) store(b.dataset.score.split(',').map(Number));
+    else if (e.target.closest('[data-remove]')) store([null, null]);
+  });
+  // Eingetippt: Bei fester Punktzahl ergibt sich die andere Seite.
+  el.addEventListener('input', (e) => {
+    clearFlag(e.target);
+    if (s.scoring !== 'points') return;
+    const v = Number(e.target.value), other = el.querySelector(`[data-side="${1 - e.target.dataset.side}"]`);
+    if (e.target.value !== '' && v >= 0 && v <= s.target) { other.value = String(s.target - v); clearFlag(other); }
+  });
+  el.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inputs = [...el.querySelectorAll('[data-side]')];
+    for (const i of inputs) {
+      const v = Number(i.value);
+      if (i.value === '' || i.value == null || !Number.isInteger(v) || v < 0) return flag(i, 'Bitte eine ganze Zahl ab 0 eintragen.');
+      if (s.scoring === 'points' && v > s.target) return flag(i, `Höchstens ${s.target} Punkte pro Team.`);
     }
-  }
-  if (ri === state.current && started(state.rounds[ri])) state.undo = null;
-  save();
-  refreshLive();
+    store(inputs.map((i) => Number(i.value)));
+  });
 }
 
-function renamePlayer(el) {
-  const p = state.players.find((x) => x.id === Number(el.dataset.player));
-  const name = el.value.trim();
-  if (!name) return flag(el, 'Der Name darf nicht leer sein.');
-  if (state.players.some((x) => x !== p && x.name.toLowerCase() === name.toLowerCase())) {
-    return flag(el, `„${name}“ gibt es schon. Bitte einen anderen Namen wählen.`);
-  }
-  p.name = name;
-  el.removeAttribute('aria-invalid');
-  el.closest('[data-errors]').querySelector('.error').textContent = '';
-  save();
+// ---------- Aktionen ----------
+
+function checkName(input, except) {
+  const name = (input.value || '').trim();
+  if (!name) return flag(input, 'Bitte einen Namen eintragen.');
+  if (state.players.some((p) => p !== except && same(p.name, name))) return flag(input, `„${name}“ gibt es schon. Bitte einen anderen Namen wählen.`);
+  return name;
 }
 
+const RESET_TEXT = 'Alle Ergebnisse dieses Turniers werden gelöscht. Das lässt sich nicht rückgängig machen.';
+function startOver(keepPlayers) {
+  const names = keepPlayers ? state.players.filter((p) => p.active).map((p) => p.name).join('\n') : '';
+  state = { ...fresh(), names, settings: keepPlayers ? state.settings : fresh().settings };
+  view = 'runde';
+  customTarget = false;
+}
+
+// Liefert eine Aktion false, bleibt alles, wie es ist.
 const actions = {
-  tab: (el) => { state.tab = el.dataset.tab; },
-  back: () => { state.step--; },
-  next: (el) => {
-    const err = setupError(state.step);
-    if (err) return flag(app.querySelector('.setup textarea, .setup input[type=number]') || el, err);
-    state.step++;
-  },
+  view: (el) => { view = el.dataset.view; },
+  games: () => { view = 'spiele'; },
+  score: (el) => { scoreSheet(...el.dataset.match.split(',').map(Number)); return false; },
+  next: () => { scoreSheet(state.current, round().matches.findIndex((m) => !matchDone(m))); return false; },
+
   start: () => {
-    state.players = parseNames(state.names).map((name, i) => ({ id: i + 1, name, active: true }));
+    const s = S(), names = parseNames(state.names), dup = duplicate(names), $ = (id) => app.querySelector(`#${id}`);
+    if (names.length < 4) return flag($('names'), `Bitte mindestens 4 Spieler eintragen (bisher ${names.length}).`);
+    if (dup) return flag($('names'), `„${dup}“ steht doppelt in der Liste. Bitte einen Namen anpassen, z. B. mit Nachnamen-Initial.`);
+    if (!(s.courts >= 1)) return flag($('courts'), 'Bitte mindestens 1 Court angeben.');
+    if (s.end === 'fixed' && !(s.rounds >= 1)) return flag($('rounds'), 'Bitte mindestens 1 Runde angeben.');
+    if (s.scoring === 'points' && !(s.target >= 1)) return flag($('target'), 'Die Punktzahl pro Spiel muss mindestens 1 sein.');
+    state.players = names.map((name, i) => ({ id: i + 1, name, active: true }));
     state.phase = 'play';
-    state.tab = 'runde';
     state.current = 0;
     state.rounds = [draw()];
     replan();
-  },
-  redraw: () => {
-    const before = state.rounds.slice(state.current);
-    state.rounds[state.current] = draw(state.rounds.slice(0, state.current));
-    replan();
-    state.undo = before;
-  },
-  undoRedraw: () => {
-    state.rounds.splice(state.current, Infinity, ...state.undo);
-    state.undo = null;
+    view = 'runde';
   },
   nextRound: () => {
     state.current++;
     state.undo = null;
     if (!state.rounds[state.current]) state.rounds.push(draw());
+    view = 'runde';
   },
   finishLast: () => endTournament(),
   resume: () => {
     state.phase = 'play';
-    state.tab = 'runde';
+    view = 'runde';
     if (S().end === 'fixed') S().rounds = state.rounds.length + 1;
     state.current = state.rounds.length;
     state.rounds.push(draw());
   },
-  editResults: () => {
-    editingResults = true;
-    open.add('results');
-  },
-  openEnd: () => {
-    S().end = 'open';
-    S().schedule = 'round';
+
+  redraw: async () => {
+    if (!await confirmReplan('Diese und alle weiteren Runden neu auslosen?', 'Neu auslosen',
+      `Der Plan wird ab Runde ${state.current + 1} neu ausgelost. Gespielte Runden bleiben.`)) return false;
+    const before = state.rounds.slice(state.current);
+    state.rounds[state.current] = draw(state.rounds.slice(0, state.current));
     replan();
+    state.undo = before;
+    view = 'runde';
+    toast(`Runde ${state.current + 1} neu ausgelost`, () => actions.undoRedraw());
   },
-  togglePlayer: (el) => {
-    const p = state.players.find((x) => x.id === Number(el.dataset.id));
-    if (p.active && activeIds().length <= 4) return flag(el, 'Es müssen mindestens 4 Spieler aktiv bleiben.');
-    p.active = !p.active;
-    replan();
+  undoRedraw: () => {
+    if (!state.undo) return false;
+    state.rounds.splice(state.current, Infinity, ...state.undo);
+    state.undo = null;
   },
-  addPlayer: () => {
-    const input = app.querySelector('#newPlayer');
-    const name = input.value.trim();
-    if (!name) return flag(input, 'Bitte einen Namen eintragen.');
-    if (state.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
-      return flag(input, `„${name}“ gibt es schon. Bitte einen anderen Namen wählen.`);
-    }
+
+  settings: async () => {
+    const s = S(), min = s.end === 'fixed' ? s.rounds : state.current + 1;
+    const el = openSheet('Courts und Rundenzahl', `<form class="typed" novalidate>
+      ${field(`<wa-number-input name="courts" label="Courts" min="1" size="l" value="${s.courts}"></wa-number-input>`)}
+      ${field(`<wa-number-input name="rounds" label="Runden" min="${min}" size="l" value="${Math.max(min, s.rounds || 1)}" hint="Mindestens ${min}. Früher aufhören: „Turnier beenden“ im Menü."></wa-number-input>`)}
+      <wa-switch size="l" ${s.end === 'open' ? 'checked' : ''}>Offenes Ende, ohne feste Rundenzahl</wa-switch>
+      <p class="hint">Gilt ab der nächsten Runde.</p>
+      <wa-button type="submit" variant="brand" size="l">Speichern</wa-button></form>`);
+    const courts = el.querySelector('[name=courts]'), rounds = el.querySelector('[name=rounds]'), open = el.querySelector('wa-switch');
+    const sync = () => { rounds.closest('.field').hidden = open.checked; };
+    sync();
+    open.addEventListener('change', sync);
+    el.addEventListener('input', (e) => clearFlag(e.target));
+    el.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const c = Number(courts.value), r = Number(rounds.value);
+      if (!Number.isInteger(c) || c < 1) return flag(courts, 'Bitte mindestens 1 Court angeben.');
+      if (!open.checked && (!Number.isInteger(r) || r < min)) return flag(rounds, `Bitte mindestens ${min} Runden angeben.`);
+      el.finish({ courts: c, end: open.checked ? 'open' : 'fixed', rounds: open.checked ? s.rounds : r });
+    });
+    const wish = await el.closed;
+    if (!wish) return false;
+    const redo = wish.courts !== s.courts || wish.end !== s.end; // mehr Runden hängen nur an, der Plan bleibt
+    const ok = !redo || await (wish.end === 'open' ? confirmReplan('Auf offenes Ende umstellen?', 'Umstellen',
+      'Der Plan für die restlichen Runden entfällt. Jede Runde wird dann erst ausgelost, wenn sie beginnt.') : confirmReplan());
+    if (!ok) return false;
+    Object.assign(s, wish);
+    if (s.end === 'open') s.schedule = 'round';
+    if (redo) replan(); else fillPlan();
+    toast('Gespeichert, gilt ab der nächsten Runde');
+  },
+
+  addPlayer: async () => {
+    const name = checkName(app.querySelector('#new-player'));
+    if (!name || !await confirmReplan()) return false;
     state.players.push({ id: Math.max(...state.players.map((p) => p.id)) + 1, name, active: true });
     replan();
+    toast(`${esc(name)} ist ab der nächsten Runde dabei`);
   },
+  rename: async (el) => {
+    const p = player(el.dataset.id);
+    const sheet = openSheet('Spieler umbenennen', `<form class="typed" novalidate>${field(`<wa-input label="Name" size="l" value="${esc(p.name)}" autocomplete="off" autocapitalize="words" autofocus></wa-input>`)}
+      <wa-button type="submit" variant="brand" size="l">Speichern</wa-button></form>`);
+    const input = sheet.querySelector('wa-input');
+    sheet.addEventListener('input', () => clearFlag(input));
+    sheet.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = checkName(input, p);
+      if (name) sheet.finish(name);
+    });
+    const name = await sheet.closed;
+    if (!name) return false;
+    p.name = name;
+  },
+  togglePlayer: async (el) => {
+    const p = player(el.dataset.player);
+    const revert = () => { el.checked = p.active; return false; };
+    if (p.active && activeIds().length <= 4) {
+      toast('Es müssen mindestens 4 Spieler dabei bleiben');
+      return revert();
+    }
+    if (!await confirmReplan()) return revert();
+    p.active = !p.active;
+    replan();
+    toast(p.active ? `${esc(p.name)} ist ab der nächsten Runde wieder dabei` : `${esc(p.name)} ist ab der nächsten Runde nicht mehr dabei`);
+  },
+
   finish: async () => {
-    const incomplete = openCourts(state.rounds[state.current]).length > 0;
+    const r = round(), n = state.current + 1, complete = roundDone(r);
     const choice = await ask('Turnier beenden?',
-      incomplete ? `Runde ${state.current + 1} ist noch nicht fertig. Ihre bisherigen Ergebnisse gehen beim Verwerfen verloren.`
-        : 'Danach wird der Endstand angezeigt. Mit „Weiterspielen“ könnt ihr trotzdem noch eine Runde anhängen.',
-      incomplete ? [['', 'Runde zu Ende spielen', 'secondary'], ['discard', 'Runde verwerfen und beenden', 'danger']]
-        : [['', 'Abbrechen', 'secondary'], ['end', 'Turnier beenden', '']]);
+      complete ? 'Danach wird der Endstand angezeigt. Mit „Noch eine Runde“ könnt ihr trotzdem weiterspielen.'
+        : started(r) ? `Runde ${n} ist noch nicht fertig. Wenn ihr jetzt beendet, gehen ihre bisherigen Ergebnisse verloren.`
+          : `Runde ${n} hat noch keine Ergebnisse und zählt dann nicht.`,
+      [['', complete ? 'Abbrechen' : `Runde ${n} weiterspielen`], ['end', complete ? 'Turnier beenden' : 'Ohne diese Runde beenden', complete || !started(r) ? 'brand' : 'danger']]);
     if (!choice) return false;
-    if (choice === 'discard') state.current--;
+    if (!complete) state.current--;
     endTournament();
   },
+  again: async () => {
+    if (await ask('Neues Turnier mit gleichen Spielern?', RESET_TEXT, [['', 'Abbrechen'], ['ok', 'Neues Turnier anlegen', 'danger']]) !== 'ok') return false;
+    startOver(true);
+  },
   reset: async () => {
-    const choice = await ask('Neues Turnier anlegen?',
-      'Alle Spieler und Ergebnisse dieses Turniers werden gelöscht. Das lässt sich nicht rückgängig machen.',
-      [['', 'Abbrechen', 'secondary'], ['reset', 'Alles löschen', 'danger']]);
-    if (choice !== 'reset') return false;
-    state = fresh();
-    open.clear();
-    editingResults = false;
+    const choice = await ask('Neues Turnier anlegen?', RESET_TEXT,
+      [['', 'Abbrechen'], ['keep', 'Spieler übernehmen', 'danger'], ['empty', 'Ohne Spieler beginnen', 'danger']]);
+    if (!choice) return false;
+    startOver(choice === 'keep');
+  },
+
+  show: () => { state.show = 'courts'; },
+  showToggle: () => { state.show = state.show === 'courts' ? 'tabelle' : 'courts'; },
+  showExit: async () => {
+    if (await ask('Anzeige verlassen?', 'Danach lassen sich Ergebnisse eintragen und ändern.', [['', 'Hier bleiben'], ['ok', 'Verwalten', 'brand']]) !== 'ok') return false;
+    state.show = null;
+    view = 'runde';
   },
 };
 
 // Nach diesen Aktionen wechselt der Inhalt komplett: Fokus auf die neue Überschrift, damit Screenreader mitkommen.
-const MOVES_FOCUS = new Set(['start', 'nextRound', 'finish', 'finishLast', 'resume']);
+const MOVES_FOCUS = new Set(['start', 'nextRound', 'finish', 'finishLast', 'resume', 'again', 'reset', 'show', 'showExit', 'games']);
+
+let movedAt = -Infinity;
 
 async function run(name, el) {
+  clearToast();
   if ((await actions[name](el)) === false) return;
   save();
   render();
-  if (MOVES_FOCUS.has(name)) app.querySelector('h2[tabindex]')?.focus();
+  if (!MOVES_FOCUS.has(name)) return;
+  app.querySelector('h1')?.focus();
+  movedAt = performance.now();
 }
 
 app.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
-  if (el) run(el.dataset.action, el);
+  // Ein Doppeltipp träfe sonst den neuen Knopf an derselben Stelle, z. B. „Noch eine Runde“ im Endstand.
+  if (el && performance.now() - movedAt > 400) run(el.dataset.action, el);
 });
-
+app.addEventListener('wa-select', (e) => run(e.detail.item.value));
 app.addEventListener('submit', (e) => {
   e.preventDefault();
   run(e.target.dataset.form);
 });
-
-app.addEventListener('toggle', (e) => {
-  const id = e.target.dataset?.section;
-  if (id) e.target.open ? open.add(id) : open.delete(id);
-}, true);
-
-// Enter springt zum nächsten leeren Ergebnisfeld.
-app.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || !e.target.dataset.score) return;
-  e.preventDefault();
-  const all = [...e.target.closest('.card').querySelectorAll('input.score')];
-  const next = all.slice(all.indexOf(e.target) + 1).find((i) => !i.value);
-  if (next) next.focus(); else e.target.blur();
+app.addEventListener('change', (e) => {
+  if (e.target.dataset?.player) run('togglePlayer', e.target);
 });
-
-function setField(el) {
-  const f = el.dataset.field;
-  if (f === 'names') state.names = el.value;
-  else S()[f] = el.type === 'number' ? parseInt(el.value, 10) : el.value;
-  if (S().end === 'open') S().schedule = 'round';
-}
 
 app.addEventListener('input', (e) => {
-  const el = e.target;
-  if (el.dataset.score) return onScore(el);
-  if (state.phase !== 'setup' || !el.dataset.field) return;
-  setField(el);
+  const el = e.target, f = el.dataset?.field, s = S();
+  clearFlag(el);
+  if (state.phase !== 'setup' || !f) return;
+  if (f === 'names') state.names = el.value ?? '';
+  else if (f === 'end') s.end = el.checked ? 'open' : 'fixed';
+  else if (f === 'preset') {
+    customTarget = el.value === 'andere';
+    s.scoring = el.value === 'zeit' ? 'time' : 'points';
+    if (PRESETS.includes(Number(el.value))) s.target = Number(el.value);
+  } else if (f === 'schedule') s.schedule = el.value;
+  else if (f !== 'mode') s[f] = parseInt(el.value, 10);
+  if (s.end === 'open') s.schedule = 'round';
   save();
-  el.removeAttribute('aria-invalid');
-  app.querySelector('.setup .error').textContent = '';
-  if (el.type === 'radio') render();
-  else if (el.dataset.field === 'names') app.querySelector('#count').textContent = plural(parseNames(state.names).length, 'Spieler', 'Spieler');
-  else if (el.dataset.field === 'courts') app.querySelector('#courtHint').textContent = courtHint();
+  refreshSetup();
 });
 
-app.addEventListener('change', (e) => {
-  const el = e.target;
-  if (el.dataset.player) return renamePlayer(el);
-  if (el.dataset.score) {
-    // Endstand automatisch nach dem letzten Ergebnis der letzten Runde.
-    const s = S();
-    if (state.phase === 'play' && s.end === 'fixed' && state.current >= s.rounds - 1
-      && !openCourts(state.rounds[state.current]).length) {
-      endTournament();
-      save();
-      render();
-      app.querySelector('h2[tabindex]')?.focus();
-    }
-    return;
+// Der Bildschirm bleibt an, solange die Anzeige für Spieler offen ist.
+let lock = null; // Promise auf die Sperre, damit nie zwei gleichzeitig angefordert werden
+async function keepAwake() {
+  const want = state.phase === 'play' && state.show && document.visibilityState === 'visible';
+  if (want && !lock && 'wakeLock' in navigator) {
+    lock = navigator.wakeLock.request('screen').catch(() => null); // z. B. im Stromsparmodus nicht erlaubt
+    const held = await lock;
+    if (held) held.addEventListener('release', () => { lock = null; }); else lock = null;
+  } else if (!want && lock) {
+    const old = lock;
+    lock = null;
+    (await old)?.release();
   }
-  if (state.phase === 'setup' || !el.dataset.field) return;
-  // Änderungen während des Turniers: Plätze und Runden.
-  const s = S(), f = el.dataset.field, v = parseInt(el.value, 10);
-  if (f === 'courts' && !(v >= 1)) return flag(el, 'Bitte mindestens 1 Platz angeben.');
-  if (f === 'rounds' && !(v >= s.rounds)) return flag(el, `Die Rundenzahl kann nur erhöht werden (mindestens ${s.rounds}).`);
-  s[f] = v;
-  replan();
-  save();
-  render();
-});
+}
+document.addEventListener('visibilitychange', keepAwake);
 
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

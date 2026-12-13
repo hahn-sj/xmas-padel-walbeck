@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Static HTML/CSS/JavaScript (ES modules), no framework, no build step; installable PWA with service worker, offline after first load; hosted on GitHub Pages (public repo `xmas-padel-walbeck`, published only after the owner's go).
+Static HTML/CSS/JavaScript (ES modules), no framework, no build step; Web Awesome Free components, Lucide icons and the font vendored locally; installable PWA with service worker, offline after first load; hosted on GitHub Pages (public repo `xmas-padel-walbeck`, published only after the owner's go).
 
 ## Users
 
@@ -37,17 +37,19 @@ A no-account, offline, single-device tool tailored to one club evening. It is no
 ## Capabilities and Constraints
 
 - The confirmed functional spec lives in `SPEC.md`: draw logic, ranking order, end of tournament, and what can change mid-tournament.
-- **Ranking order:** points → point difference → wins → draws → fewer losses → shared place. There are no compensation points for sitting out, which is a later option.
+- **Ranking order:** points → point difference → wins → draws → fewer losses → shared place. There are no compensation points for sitting out, which is postponed until someone actually has to sit out.
 - **Data:** one active tournament only, stored only in the browser, no export, no accounts, no server.
 - **Mode:** only Americano for now. Other modes such as Mexicano may come later and must not be faked in the UI.
 - **Terminology (German):**
   - Runde (round)
-  - Platz (court)
+  - Court (court)
+  - Platz (rank only, never the court)
   - Pause / setzt aus (sits out)
   - Punkte (points)
   - Endstand (final standings)
   - Turnier beenden (end tournament)
-  - Weiterspielen (continue playing)
+  - Noch eine Runde (reopen a finished tournament for one more round)
+  - Anzeige für Spieler (read-only display mode with courts or table)
 
 ## Brand Commitments
 
