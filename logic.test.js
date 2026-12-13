@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { drawRound, standings } from './logic.js';
+
+// Deterministischer Zufall für reproduzierbare Tests.
+const seeded = (s) => () => ((s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296);
+const ids = (n) => Array.from({ length: n }, (_, i) => i + 1);
+
+function play(n, courts, rounds, rand) {
+  const history = [];
+  for (let r = 0; r < rounds; r++) history.push(drawRound(ids(n), courts, history, rand));
+  return history;
+}
+
+test('12 Spieler, 3 Plätze: jeder spielt, keine Partner-Wiederholung in 6 Runden', () => {
+  const h = play(12, 3, 6, seeded(1));
+  const seen = new Set();
+  for (const r of h) {
+    assert.equal(r.sitOut.length, 0);
+    assert.deepEqual(r.matches.flatMap((m) => [...m.a, ...m.b]).sort((a, b) => a - b), ids(12));
+    for (const { a, b } of r.matches) {
+      for (const t of [a, b]) {
+        const k = [...t].sort().join('|');
+        assert.ok(!seen.has(k), `Partner ${k} doppelt`);
+        seen.add(k);
+      }
+    }
+  }
+});
+
+test('13 Spieler: in 13 Runden setzt jeder genau einmal aus', () => {
+  const h = play(13, 3, 13, seeded(2));
+  const count = h.flatMap((r) => r.sitOut).sort((a, b) => a - b);
+  assert.deepEqual(count, ids(13));
+});
+
+test('14 Spieler: niemand setzt zweimal hintereinander aus, Verteilung gleichmäßig', () => {
+  const h = play(14, 3, 10, seeded(3));
+  for (let i = 1; i < h.length; i++) {
+    for (const id of h[i].sitOut) assert.ok(!h[i - 1].sitOut.includes(id));
+  }
+  const c = {};
+  h.flatMap((r) => r.sitOut).forEach((id) => { c[id] = (c[id] || 0) + 1; });
+  const v = ids(14).map((id) => c[id] || 0);
+  assert.ok(Math.max(...v) - Math.min(...v) <= 1);
+});
+
+test('mehr Spieler als Plätze: überzählige setzen aus; zu wenige Spieler: Fehler', () => {
+  const r = drawRound(ids(6), 3, []);
+  assert.equal(r.matches.length, 1);
+  assert.equal(r.sitOut.length, 2);
+  assert.throws(() => drawRound(ids(3), 3, []));
+});
+
+test('Tabelle: Sortierung Punkte → +/− → S → U → N und geteilte Plätze', () => {
+  const players = ids(8).map((id) => ({ id, name: `P${id}`, active: true }));
+  const rounds = [{
+    sitOut: [],
+    matches: [
+      { a: [1, 2], b: [3, 4], score: [15, 9] },
+      { a: [5, 6], b: [7, 8], score: [12, 12] },
+    ],
+  }];
+  const t = standings(players, rounds);
+  assert.deepEqual(t.map((e) => [e.id, e.rank]), [[1, 1], [2, 1], [5, 3], [6, 3], [7, 3], [8, 3], [3, 7], [4, 7]]);
+  assert.deepEqual(
+    { points: t[0].points, diff: t[0].diff, games: t[0].games, wins: t[0].wins, draws: t[0].draws, losses: t[0].losses },
+    { points: 15, diff: 6, games: 1, wins: 1, draws: 0, losses: 0 },
+  );
+  assert.equal(t.find((e) => e.id === 5).draws, 1);
+  assert.equal(t.find((e) => e.id === 3).losses, 1);
+});
+
+test('Tabelle: bei gleichen Punkten entscheidet +/−, danach Siege', () => {
+  const players = ids(8).map((id) => ({ id, name: `P${id}`, active: true }));
+  const rounds = [{ sitOut: [], matches: [
+    { a: [1, 2], b: [3, 4], score: [10, 0] }, // 1,2: 10 Pkt, +10
+    { a: [5, 6], b: [7, 8], score: [10, 5] }, // 5,6: 10 Pkt, +5
+  ] }];
+  const t = standings(players, rounds);
+  assert.deepEqual(t.slice(0, 4).map((e) => e.rank), [1, 1, 3, 3]);
+  assert.deepEqual(t.slice(0, 2).map((e) => e.id), [1, 2]);
+});
+
+test('Tabelle: unvollständige Ergebnisse zählen nicht', () => {
+  const players = ids(4).map((id) => ({ id, name: `P${id}`, active: true }));
+  const t = standings(players, [{ sitOut: [], matches: [{ a: [1, 2], b: [3, 4], score: [10, null] }] }]);
+  assert.ok(t.every((e) => e.games === 0 && e.rank === 1));
+});
