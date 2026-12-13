@@ -43,7 +43,7 @@ Pro Runde spielen `min(Courts, ⌊aktive Spieler / 4⌋) × 4` Spieler, der Rest
 
 ## Turnierende
 - Der Endstand erscheint **nur per Knopf**: „Endstand anzeigen“ nach der letzten Runde, „Turnier beenden“ jederzeit (Menü, bei offenem Ende auch unten). Bei laufender Runde Rückfrage: zu Ende spielen oder ohne diese Runde beenden.
-- Endstand: schwarzes Podest in der Reihenfolge 2–1–3, Platz 1 gelb, daneben oder darunter die Tabelle. Keine Animation.
+- Endstand: schwarzes Podest in der Reihenfolge 2–1–3, Platz 1 gelb, daneben oder darunter die Tabelle. Beim Anzeigen steigen Platz 3, 2 und 1 nacheinander auf, danach erscheint die Tabelle.
 - „Noch eine Runde“ öffnet ein beendetes Turnier wieder.
 - „Neu, gleiche Spieler“ öffnet die Einrichtung mit denselben Namen und Einstellungen.
 - „Ergebnisse korrigieren“ steht im Endstand im Menü.
@@ -54,6 +54,12 @@ Pro Runde spielen `min(Courts, ⌊aktive Spieler / 4⌋) × 4` Spieler, der Rest
 - **Anzeige für Spieler:** große Courts mit Namen oder die Tabelle, nur zum Lesen, per Knopf umschaltbar. Der Bildschirm bleibt an, soweit das Gerät es erlaubt. Verlassen über „Verwalten“ mit Rückfrage. Übersteht ein Neuladen.
 - Farben aus dem Vereinswappen: Schwarz `#000000` (Kopfzeile, Podest), Grün `#009640` (Hauptfarbe; hinter weißer Schrift `#007A33` wegen des Kontrasts), Gelb `#FFED00` (nur Sieger), Weiß, Rot `#E30613` (sparsamer Akzent).
 - Kein Wappen; eigenes Icon (Padelball + Schneeflocke). Schrift: Barlow Semi Condensed.
+
+## Bewegung
+- **Schnee** fällt dauerhaft, aber nur auf schwarzen Flächen (Kopfzeile, Podest, Anzeige für Spieler) und nie hinter lesbarer Schrift. Beim Neuzeichnen fällt er ohne Sprung weiter.
+- **Wechsel:** Der Inhalt gleitet zwischen den vier Bereichen in Tipp-Richtung, eine neue Runde wird Court für Court ausgeteilt, die Anzeige blendet über.
+- **Bestätigung:** Knöpfe geben beim Antippen nach. Ein gespeichertes Ergebnis wird auf der Court-Karte aufgestempelt, die Tabellenzeilen gleiten auf ihren neuen Platz. Neue oder geänderte Spieler leuchten kurz grün, ein Feld mit Fehler ruckt einmal.
+- Nichts davon hält auf: Daten sind vor jeder Animation gespeichert. Browser ohne View Transitions wechseln ohne Übergang. Bei „Bewegung reduzieren“ steht der Schnee still, alles andere blendet nur ein.
 
 ## Später (bewusst nicht umgesetzt)
 - **Pausenpunkte für Aussetzer:** am 13.12.2026 vertagt, weil es mit 12 Spielern auf 3 Courts aufgeht. Wieder interessant, sobald jemand aussetzen muss.

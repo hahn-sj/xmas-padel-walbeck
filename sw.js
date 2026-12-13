@@ -1,7 +1,7 @@
 // shortcut: Cache-first – nach jeder Änderung an App-Dateien VERSION erhöhen, sonst bleiben Geräte auf dem alten Stand.
 // Der Name ist eindeutig, weil sich alle Projekte auf <konto>.github.io den Cache-Speicher teilen.
 const PREFIX = 'xmas-padel-';
-const VERSION = PREFIX + 'v5';
+const VERSION = PREFIX + 'v7';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'logic.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
@@ -14,14 +14,13 @@ const FILES = [
   'icons/coffee.svg',
   'icons/ellipsis-vertical.svg',
   'icons/flag.svg',
+  'icons/flocke.svg',
   'icons/list-ordered.svg',
   'icons/lock.svg',
   'icons/monitor.svg',
   'icons/pencil.svg',
   'icons/plus.svg',
   'icons/rotate-ccw.svg',
-  'icons/schnee-kopf.svg',
-  'icons/schnee.svg',
   'icons/settings.svg',
   'icons/shuffle.svg',
   'icons/trash-2.svg',

@@ -119,6 +119,8 @@ function toast(text, undo, variant = 'success') {
 // Fehlermeldung direkt beim Feld; verschwindet bei der nächsten Eingabe. Liefert false, damit Aktionen abbrechen.
 function flag(field, text) {
   const box = field.closest('.field');
+  box.classList.remove('invalid');
+  void box.offsetWidth; // damit der Hinweis auch beim zweiten Versuch wieder ruckt
   box.classList.add('invalid');
   box.querySelector('.error').textContent = text;
   field.focus();
@@ -145,7 +147,14 @@ const NAV = [['runde', 'circle-dot', 'Runde'], ['tabelle', 'list-ordered', 'Tabe
 const navHTML = () => `<nav class="nav" aria-label="Bereiche">${NAV.map(([v, i, label]) =>
   `<button id="nav-${v}" data-action="view" data-view="${v}" ${v === view ? 'aria-current="page"' : ''}>${icon(i)}${label}</button>`).join('')}</nav>`;
 
-const topHTML = (title, sub, buttons = '') => `<header class="top"><div class="title"><h1 tabindex="-1">${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${buttons}</header>`;
+// Schneefall: [Platz in %, Größe in px, Sekunden pro Durchlauf, Startversatz, Deckkraft]
+const FLAKES = [[6, 13, 17, 3, 0.4], [17, 20, 23, 14, 0.45], [29, 11, 15, 8, 0.35], [38, 24, 26, 21, 0.45], [47, 14, 19, 1, 0.4], [55, 28, 29, 11, 0.5],
+  [63, 12, 16, 12, 0.4], [71, 19, 21, 5, 0.45], [79, 25, 27, 18, 0.5], [86, 13, 18, 10, 0.4], [92, 21, 24, 2, 0.45], [97, 11, 14, 6, 0.35]];
+// Jede Ansicht wird neu gezeichnet; der Versatz um die laufende Uhr lässt die Flocken trotzdem ohne Sprung weiterfallen.
+const snowHTML = (speed) => `<div class="snow" aria-hidden="true">${FLAKES.map(([x, size, s, offset, o]) =>
+  `<i style="left:${x}%;--size:${size}px;--s:${s * speed}s;--at:${-(performance.now() / 1000 + offset * speed).toFixed(2)}s;opacity:${o}"></i>`).join('')}</div>`;
+
+const topHTML = (title, sub, buttons = '', snow = snowHTML(0.55)) => `<header class="top">${snow}<div class="title"><h1 tabindex="-1">${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${buttons}</header>`;
 
 const item = (action, iconName, label, attrs = '') => `<wa-dropdown-item value="${action}" ${attrs}>${icon(iconName, 'icon')}${label}</wa-dropdown-item>`;
 const menuHTML = (items) => `<wa-dropdown placement="bottom-end"><button slot="trigger" id="menu" class="icon-btn">${icon('ellipsis-vertical')}<span>Menü</span></button>${items}</wa-dropdown>`;
@@ -166,7 +175,7 @@ const secondary = (action, label) => `<wa-button size="l" appearance="outlined" 
 function courtHTML(m, mi) {
   const [x, y] = m.score, done = matchDone(m);
   const label = `Court ${m.court}: ${team(m.a, ' und ')} gegen ${team(m.b, ' und ')}. ${done ? `${x} zu ${y}, ändern` : 'Ergebnis eintragen'}`;
-  return `<li><button id="court-${mi}" class="court ${done ? 'done' : ''}" data-action="score" data-match="${state.current},${mi}" aria-label="${label}">
+  return `<li style="--i:${Math.min(mi, 5)}"><button id="court-${mi}" class="court ${done ? 'done' : ''}" data-action="score" data-match="${state.current},${mi}" aria-label="${label}">
     <span class="no"><small>Court</small>${m.court}</span>
     <span class="teams"><span class="team ${x > y ? 'win' : ''}">${team(m.a)}</span><span class="net"></span><span class="team ${y > x ? 'win' : ''}">${team(m.b)}</span></span>
     ${done ? `<span class="result"><span class="pts ${x > y ? 'win' : ''}">${x}</span><span class="net"></span><span class="pts ${y > x ? 'win' : ''}">${y}</span></span>`
@@ -192,7 +201,7 @@ function tableHTML(rounds, caption) {
   const head = [['Platz', ''], ['Name', ''], ['Pkt', 'Punkte'], ['+/−', 'Punktdifferenz'], ['Sp', 'Spiele'], ['S', 'Siege'], ['U', 'Unentschieden'], ['N', 'Niederlagen']];
   return `<h2 id="table-title">${caption}</h2>
     <table aria-labelledby="table-title"><thead><tr>${head.map(([h, full]) => `<th scope="col">${full ? `<abbr title="${full}">${h}</abbr>` : h}</th>`).join('')}</tr></thead>
-    <tbody>${standings(state.players, rounds).map((e) => `<tr class="${e.active ? '' : 'inactive'}">
+    <tbody>${standings(state.players, rounds).map((e) => `<tr data-row="${e.id}" class="${e.active ? '' : 'inactive'}">
       <td><span class="rank r${e.rank}">${e.rank}</span></td>
       <td>${esc(e.name)}${e.active ? '' : ' <small>nicht mehr dabei</small>'}</td>
       <td>${e.points}</td><td>${e.diff > 0 ? '+' : e.diff < 0 ? '−' : ''}${Math.abs(e.diff)}</td>
@@ -294,7 +303,7 @@ function playersView() {
     <main><div>
       <form class="add" data-form="addPlayer" novalidate>${field('<wa-input id="new-player" label="Spieler hinzufügen" placeholder="Name" size="l" autocomplete="off" autocapitalize="words"></wa-input>')}
         <wa-button type="submit" variant="brand" size="l">Hinzufügen</wa-button></form>
-      <ul class="list players">${state.players.map((p) => `<li class="${p.active ? '' : 'inactive'}"><span class="who">${esc(p.name)}<small>${info(p)}</small></span>
+      <ul class="list players">${state.players.map((p) => `<li id="player-${p.id}" class="${p.active ? '' : 'inactive'}"><span class="who">${esc(p.name)}<small>${info(p)}</small></span>
         <button id="rename-${p.id}" class="icon-btn plain" data-action="rename" data-id="${p.id}" aria-label="${esc(p.name)} umbenennen">${icon('pencil')}</button>
         <wa-switch id="active-${p.id}" size="l" data-player="${p.id}" ${p.active ? 'checked' : ''}><span class="sr-only">${esc(p.name)} spielt mit</span></wa-switch></li>`).join('')}</ul>
       <p class="note">Änderungen gelten ab der nächsten Runde. Wer aussteigt, behält seine Punkte.</p>
@@ -309,7 +318,7 @@ function showView() {
   const r = round(), courts = state.show === 'courts';
   const names = state.players.map((p) => p.name);
   const sizes = `--name:${Math.max(8, ...names.map((n) => n.length))};--word:${Math.max(8, ...names.map(longestWord))}`;
-  return `${topHTML(`Runde ${state.current + 1}${S().end === 'fixed' ? ` von ${S().rounds}` : ''}`, '')}
+  return `${snowHTML(2)}${topHTML(`Runde ${state.current + 1}${S().end === 'fixed' ? ` von ${S().rounds}` : ''}`, '', '', '')}
     <main>${courts ? `<ul class="fields ${r.matches.length > 3 ? 'many' : ''}" style="${sizes}">${r.matches.map((m) => `<li class="field-court">
         <div class="half">${m.a.map((id) => `<span>${nameOf(id)}</span>`).join('')}</div><div class="vnet"></div>
         <div class="half">${m.b.map((id) => `<span>${nameOf(id)}</span>`).join('')}</div>
@@ -323,7 +332,7 @@ function showView() {
 function podiumHTML() {
   const list = standings(state.players, state.rounds).filter((e) => e.games);
   const steps = [1, 2, 3].map((rank) => list.filter((e) => e.rank === rank)).filter((g) => g.length);
-  return `<section class="podium"><h2>Frohe Weihnachten!</h2>
+  return `<section class="podium">${snowHTML(1.4)}<h2>Frohe Weihnachten!</h2>
     ${steps.length ? `<p>Und herzlichen Glückwunsch!</p><ol>${steps.map((g) => `<li class="p${g[0].rank} ${g.length > 2 ? 'crowd' : ''}" style="--word:${Math.max(...g.map((e) => longestWord(e.name)))}">
       ${g.map((e) => `<span class="name">${esc(e.name)}</span>`).join('')}<small>${plural(g[0].points, 'Punkt', 'Punkte')}</small>
       <span class="step"><span class="sr-only">Platz </span>${g[0].rank}</span></li>`).join('')}</ol>` : '<p>Es wurden keine Spiele gewertet.</p>'}</section>`;
@@ -343,10 +352,15 @@ async function focusOn(el) {
 }
 
 let lastScreen = '';
-function render() {
+let mark = ''; // Selektor der Stelle, die sich gerade geändert hat und kurz aufleuchten soll
+const rowTops = () => new Map([...app.querySelectorAll('[data-row]')].map((r) => [r.dataset.row, r.getBoundingClientRect().top]));
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function render(move = '') {
   const screen = state.phase === 'setup' ? 'setup' : state.phase === 'done' ? (view === 'spiele' ? 'spiele-done' : 'final') : state.show ? 'show' : view;
   const scroll = app.querySelector('main')?.scrollTop ?? 0, focus = app.contains(document.activeElement) && document.activeElement.id;
-  app.className = screen;
+  const before = screen === lastScreen && !calm() ? rowTops() : new Map();
+  app.className = `${screen} ${move && `is-${move}`}`;
   document.body.classList.toggle('dark', screen === 'show');
   app.innerHTML = { setup: setupHTML, final: finalView, show: showView, runde: roundView, tabelle: tableView, spiele: gamesView, 'spiele-done': gamesView, spieler: playersView }[screen]();
   if (screen === 'setup') {
@@ -355,8 +369,30 @@ function render() {
   }
   if (screen === lastScreen) app.querySelector('main').scrollTop = scroll;
   lastScreen = screen;
+  // Neuer Tabellenstand: Jede Zeile gleitet von ihrem alten auf ihren neuen Platz.
+  for (const [id, top] of rowTops()) {
+    const way = before.has(id) ? before.get(id) - top : 0;
+    if (way) app.querySelector(`[data-row="${id}"]`).animate({ transform: [`translateY(${way}px)`, 'none'] }, { duration: 450, delay: 150, fill: 'backwards', easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+  }
+  if (mark) {
+    const el = app.querySelector(mark);
+    el?.classList.add('fresh');
+    el?.scrollIntoView({ block: 'nearest' });
+    mark = '';
+  }
   if (focus) focusOn(document.getElementById(focus));
   keepAwake();
+}
+
+// Zeichnet mit Übergang, wo der Browser das kann. Die Art steht als data-move am <html>, die Bewegungen dazu in style.css.
+let transition;
+async function go(move) {
+  if (!move || !document.startViewTransition) return render(move);
+  document.documentElement.dataset.move = move;
+  const t = transition = document.startViewTransition(() => render(move));
+  t.ready.catch(() => {}); // übersprungen, z. B. weil schon der nächste Wechsel läuft
+  t.finished.finally(() => { if (t === transition) delete document.documentElement.dataset.move; });
+  await t.updateCallbackDone;
 }
 
 // ---------- Ergebnis eintragen ----------
@@ -383,14 +419,18 @@ function scoreSheet(ri, mi) {
     m.score = score;
     if (started(round())) state.undo = null;
     save();
-    render();
+    mark = ri === state.current && view === 'runde' ? `#court-${mi}` : `#game-${ri}-${mi}`;
+    render(ri === state.current && roundDone(round()) ? 'complete' : '');
     const text = `${state.phase === 'done' || ri !== state.current ? `Runde ${ri + 1}, ` : ''}Court ${m.court}: ${score[0] == null ? 'gelöscht' : score.join(':')}`;
     el.finish().then(() => focusOn(app.querySelector(`#go, #game-${ri}-${mi}`)));
     toast(text, () => { m.score = before; });
   };
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-score]');
-    if (b) store(b.dataset.score.split(',').map(Number));
+    if (b) {
+      for (const p of el.querySelectorAll('.pick')) p.setAttribute('aria-pressed', p === b); // bleibt grün, während das Blatt zugeht
+      store(b.dataset.score.split(',').map(Number));
+    }
     else if (e.target.closest('[data-remove]')) store([null, null]);
   });
   // Eingetippt: Bei fester Punktzahl ergibt sich die andere Seite.
@@ -517,6 +557,7 @@ const actions = {
     const name = checkName(app.querySelector('#new-player'));
     if (!name || !await confirmReplan()) return false;
     state.players.push({ id: Math.max(...state.players.map((p) => p.id)) + 1, name, active: true });
+    mark = `#player-${state.players.at(-1).id}`;
     replan();
     toast(`${esc(name)} ist ab der nächsten Runde dabei`);
   },
@@ -534,6 +575,7 @@ const actions = {
     const name = await sheet.closed;
     if (!name) return false;
     p.name = name;
+    mark = `#player-${p.id}`;
   },
   togglePlayer: async (el) => {
     const p = player(el.dataset.player);
@@ -544,6 +586,7 @@ const actions = {
     }
     if (!await confirmReplan()) return revert();
     p.active = !p.active;
+    mark = `#player-${p.id}`;
     replan();
     toast(p.active ? `${esc(p.name)} ist ab der nächsten Runde wieder dabei` : `${esc(p.name)} ist ab der nächsten Runde nicht mehr dabei`);
   },
@@ -582,13 +625,20 @@ const actions = {
 // Nach diesen Aktionen wechselt der Inhalt komplett: Fokus auf die neue Überschrift, damit Screenreader mitkommen.
 const MOVES_FOCUS = new Set(['start', 'nextRound', 'finish', 'finishLast', 'resume', 'again', 'reset', 'show', 'showExit', 'games']);
 
+// Wie sich der Bildschirm nach einer Aktion bewegt: next/prev = seitlich, deal = neue Runde austeilen, fade = überblenden, cheer = Siegerehrung.
+const MOVES = { start: 'deal', nextRound: 'deal', resume: 'deal', redraw: 'deal', undoRedraw: 'deal', finish: 'cheer', finishLast: 'cheer',
+  games: 'next', show: 'fade', showToggle: 'fade', showExit: 'fade', again: 'fade', reset: 'fade' };
+const tab = (v) => NAV.findIndex(([name]) => name === v);
+
 let movedAt = -Infinity;
 
 async function run(name, el) {
   clearToast();
+  const from = tab(view);
   if ((await actions[name](el)) === false) return;
   save();
-  render();
+  if (MOVES_FOCUS.has(name)) movedAt = performance.now(); // der alte Knopf steht noch, bis der Übergang beginnt
+  await go(name === 'view' ? (tab(view) === from ? '' : tab(view) > from ? 'next' : 'prev') : MOVES[name]);
   if (!MOVES_FOCUS.has(name)) return;
   app.querySelector('h1')?.focus();
   movedAt = performance.now();

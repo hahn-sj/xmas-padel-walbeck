@@ -19,6 +19,7 @@
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
   --t-s: 15px; --t-m: 18px; --t-l: 22px; --t-xl: 28px;
   --radius: 10px;
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
   --font: "Barlow SC", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   /* Dieselben Werte für die Bausteine von Web Awesome */
@@ -68,7 +69,8 @@ wa-radio-group::part(hint), wa-number-input::part(hint) { margin-top: var(--s2);
 .top {
   grid-area: top; display: flex; align-items: center; gap: var(--s1); min-height: 64px;
   padding: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) 6px calc(var(--s4) + env(safe-area-inset-left));
-  color: #fff; background: #000 url(icons/schnee-kopf.svg) right 124px bottom 2px / 104px no-repeat; border-bottom: 4px solid var(--red);
+  color: #fff; background: #000; border-bottom: 4px solid var(--red);
+  position: relative; isolation: isolate;
 }
 .title { flex: 1; min-width: 0; }
 .title h1 { font-size: 24px; line-height: 1.1; font-weight: 700; }
@@ -77,9 +79,6 @@ wa-radio-group::part(hint), wa-number-input::part(hint) { margin-top: var(--s2);
 .icon-btn { min-width: 56px; height: 52px; padding: 0 var(--s1); border: 0; border-radius: var(--s2); background: none; display: grid; place-content: center; justify-items: center; gap: 1px; font-size: 13px; line-height: 1.1; font-weight: 600; cursor: pointer; }
 .icon-btn wa-icon { font-size: 24px; }
 .icon-btn.plain { min-width: 48px; height: 48px; color: var(--quiet); }
-/* Ohne Knöpfe rechts rücken die Schneeflocken an den Rand */
-.setup .top, .spiele-done .top { background-position-x: right 16px; }
-.final .top { background-position-x: right 68px; }
 .icon-btn:active { background: rgb(255 255 255 / 0.22); }
 .icon-btn.plain:active { background: var(--rule); }
 .back { order: -1; margin-left: calc(-1 * var(--s2)); }
@@ -130,7 +129,7 @@ main > div > h2, .next h2, .side-table h2, .games h2 { padding: var(--s2) var(--
 table { width: 100%; border-collapse: collapse; background: #fff; border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; }
 th { font-size: 14px; font-weight: 600; color: var(--quiet); }
 th, td { padding: 9px 5px; text-align: right; }
-tbody tr { border-top: 1px solid var(--rule); }
+tbody tr { border-top: 1px solid var(--rule); background: #fff; } /* deckend, weil Zeilen beim Platzwechsel übereinander gleiten */
 th:first-child, td:first-child { width: 46px; text-align: center; }
 th:nth-child(2), td:nth-child(2) { text-align: left; overflow-wrap: anywhere; line-height: 1.15; }
 td:nth-child(3) { font-size: 20px; font-weight: 700; }
@@ -216,8 +215,8 @@ wa-dropdown-item small { display: block; font-size: 14px; }
 
 /* ---------- Anzeige für Spieler ---------- */
 
-#app.show { color: #fff; background: #000; grid-template: "top" auto "main" minmax(0, 1fr) "bar" auto / minmax(0, 1fr); }
-.show .top { min-height: 76px; padding-inline: var(--s5); background-position: right var(--s5) center; background-size: 140px; }
+#app.show { position: relative; isolation: isolate; color: #fff; background: #000; grid-template: "top" auto "main" minmax(0, 1fr) "bar" auto / minmax(0, 1fr); }
+.show .top { min-height: 76px; padding-inline: var(--s5); background: none; }
 .show .title h1 { font-size: clamp(30px, 4vw, 44px); }
 .show main { display: grid; padding: var(--s4) var(--s5); }
 .show main > * { width: 100%; max-width: none; }
@@ -257,7 +256,7 @@ wa-dropdown-item small { display: block; font-size: 14px; }
 
 /* ---------- Endstand ---------- */
 
-.podium { padding: var(--s5) var(--s3) 0; margin-bottom: var(--s4); border-radius: var(--radius); overflow: hidden; color: #fff; background: #000 url(icons/schnee.svg) center top / min(100%, 420px) no-repeat; text-align: center; }
+.podium { padding: var(--s5) var(--s3) 0; margin-bottom: var(--s4); border-radius: var(--radius); overflow: hidden; color: #fff; background: #000; text-align: center; position: relative; isolation: isolate; }
 .podium h2 { font-size: var(--t-xl); }
 .podium > p { color: #dfe7e2; }
 .podium > p:last-child { padding-bottom: var(--s5); }
@@ -278,8 +277,6 @@ wa-dropdown-item small { display: block; font-size: 14px; }
 /* ---------- Schmale Handys ---------- */
 
 @media (max-width: 430px) {
-  .top { background-size: 72px; }
-  .show .top { background-size: 104px; }
   .show main { padding-inline: var(--s3); }
   .bar { padding-inline: var(--s3); }
   .fields { grid-auto-rows: minmax(140px, 1fr); }
@@ -288,7 +285,6 @@ wa-dropdown-item small { display: block; font-size: 14px; }
   .buttons wa-button::part(button) { font-size: 18px; }
 }
 @media (max-width: 359px) {
-  #app:not(.setup, .final, .spiele-done, .show) .top { background-image: none; }
   .buttons wa-button::part(button) { font-size: 16px; }
   th, td { padding-inline: 3px; }
   td:nth-child(2) { font-size: 16px; }
@@ -304,7 +300,6 @@ wa-dropdown-item small { display: block; font-size: 14px; }
   .no { font-size: 40px; }
   .no small { font-size: 14px; }
   .pts { font-size: 34px; }
-  .podium { background-size: min(100%, 480px); }
   .podium h2 { font-size: 36px; }
   .name { --max: 30px; }
   .p1 .name { --max: 44px; }
@@ -334,7 +329,7 @@ wa-dropdown-item small { display: block; font-size: 14px; }
 
   .final main { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; gap: var(--s5); }
   .final main > * { width: 100%; max-width: none; margin: 0; }
-  .podium { display: flex; flex-direction: column; align-self: start; min-height: calc(100dvh - 210px); position: sticky; top: 0; background-size: min(100%, 560px); }
+  .podium { display: flex; flex-direction: column; align-self: start; min-height: calc(100dvh - 210px); position: sticky; top: 0; }
   .podium:not(:has(ol)) { grid-column: 1 / -1; min-height: 0; }
   .podium ol { margin-top: auto; padding-top: var(--s5); }
   .podium h2 { font-size: 40px; }
@@ -354,10 +349,103 @@ wa-dropdown-item small { display: block; font-size: 14px; }
   .setup .go { display: flex; align-items: center; gap: var(--s4); }
   .setup .sum { flex: 1; margin: 0; text-align: left; }
   .setup .buttons { flex: 1; margin: 0; }
-  .show .top { min-height: 48px; background-size: 84px; }
+  .show .top { min-height: 48px; }
   .show .title h1 { font-size: 24px; }
   .show main { padding-block: var(--s2); }
   .fields { grid-auto-rows: minmax(80px, 1fr); gap: var(--s2); }
   .bar { padding-block: 0 calc(var(--s2) + env(safe-area-inset-bottom)); }
   .bar wa-button::part(button) { min-height: 46px; }
+}
+
+/* ---------- Bewegung ----------
+   Schnee ist die einzige Dauerbewegung und bleibt auf schwarzen Flächen. Alles andere bestätigt eine Aktion oder zeigt,
+   woher etwas kommt. Ohne Animation ist überall der fertige Zustand zu sehen. */
+
+.snow { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.snow i { position: absolute; top: 0; width: var(--size); height: 100%; animation: fall var(--s) linear var(--at) infinite; }
+.snow i::before { content: ""; display: block; aspect-ratio: 1; background: url(icons/flocke.svg) center / contain no-repeat; animation: sway calc(var(--s) / 3) ease-in-out var(--at) infinite alternate; }
+/* Unter Titel und Knöpfen nur angedeutet, damit die Schrift klar bleibt */
+.top > .snow { -webkit-mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.4) 30%, #000 55% 70%, rgb(0 0 0 / 0.4) 85%); mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.4) 30%, #000 55% 70%, rgb(0 0 0 / 0.4) 85%); }
+#app.show > .snow i { width: calc(var(--size) * 1.5); }
+/* Schwarzer Saum: Flocken lösen sich auf, bevor sie Schrift berühren */
+.top :is(h1, p, .icon-btn), .podium :is(h2, p, .name, small), .show main h2 { text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 5px #000, 0 0 5px #000, 0 0 8px #000, 0 0 8px #000; }
+@keyframes fall { from { transform: translateY(calc(var(--size) * -1.5)); } to { transform: translateY(100%); } }
+@keyframes sway { from { transform: translateX(-8px) rotate(-30deg); } to { transform: translateX(8px) rotate(40deg); } }
+
+/* Antippen: gibt leicht nach */
+.court, .pick, .icon-btn, .nav button, .game, wa-button { transition: scale 120ms var(--out); }
+.court:active, button.game:active { scale: 0.985; }
+.pick:active, .icon-btn:active, .nav button:active { scale: 0.94; }
+wa-button:active { scale: 0.975; }
+
+/* Gespeichert: Das Ergebnis wird aufgestempelt, das Netz spannt sich bis zum Rand, der Court ist erledigt */
+.fresh { animation: flash 900ms ease-out 150ms backwards; }
+.court.done.fresh .no { animation: settle 400ms ease-out 150ms backwards; }
+.fresh .pts, .game.fresh b { animation: stamp 300ms var(--out) 180ms backwards; }
+.fresh .net + .pts { animation-delay: 240ms; }
+.fresh .result .net { animation: pull 320ms var(--out) 180ms backwards; }
+.is-complete .go wa-button { animation: ready 420ms ease-in-out 450ms; }
+@keyframes flash { from { background-color: var(--green-soft); } }
+@keyframes settle { from { background-color: var(--green); } from, 50% { color: #fff; } 51% { color: #26332b; } }
+@keyframes stamp { from { opacity: 0; transform: scale(1.7); } }
+@keyframes pull { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes ready { 45% { transform: scale(1.025); } }
+
+/* Meldung: Der Haken zeichnet sich. Fehler: Das Feld ruckt einmal. */
+wa-toast-item[variant="success"] wa-icon::part(svg) { stroke-dasharray: 24; animation: draw 320ms var(--out) 180ms backwards; }
+.invalid { animation: nudge 280ms ease-in-out; }
+@keyframes draw { from { stroke-dashoffset: 24; } }
+@keyframes nudge { 25% { transform: translateX(-5px); } 60% { transform: translateX(4px); } }
+
+/* Neue Runde: Die Courts werden der Reihe nach ausgeteilt */
+.is-deal .courts li, .is-deal .title, .is-deal .courts ~ * { animation: rise 320ms var(--out) calc(60ms + var(--i, 0) * 60ms) backwards; }
+.is-deal .courts ~ * { --i: 4; }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+
+/* Siegerehrung: Platz 3, 2, 1 steigen auf, erst danach kommt die Tabelle */
+.is-cheer .podium li { animation: climb 750ms cubic-bezier(0.33, 1, 0.68, 1) 250ms backwards; }
+.is-cheer .podium li:nth-last-child(2) { animation-delay: 650ms; }
+.is-cheer .podium li:nth-last-child(3) { animation-delay: 1100ms; }
+.is-cheer main > div { animation: appear 400ms ease-out 1650ms backwards; }
+@keyframes climb { from { transform: translateY(105%); } }
+@keyframes appear { from { opacity: 0; } }
+
+/* Blätter kommen von weiter unten als ein Menü und brauchen dafür etwas länger */
+wa-drawer { --show-duration: 260ms; --hide-duration: 180ms; }
+
+/* Wechsel zwischen den Bereichen: Nur der Inhalt gleitet in Tipp-Richtung, die Markierung der Navigation wandert mit */
+::view-transition { pointer-events: none; }
+wa-toast { view-transition-name: toast; }
+[data-move="next"] main, [data-move="prev"] main, [data-move="deal"] main { view-transition-name: main; }
+[data-move="next"] .nav [aria-current] wa-icon, [data-move="prev"] .nav [aria-current] wa-icon { view-transition-name: nav; }
+[data-move="next"], [data-move="prev"], [data-move="deal"] {
+  &::view-transition-old(root) { display: none; }
+  &::view-transition-new(root) { animation: none; }
+  &::view-transition-group(main) { animation: none; }
+  &::view-transition-image-pair(main) { overflow: clip; }
+  &::view-transition-old(main) { animation: 130ms linear both leave; }
+  /* Alt und neu ergänzen sich zu jeder Zeit auf 100 % Deckkraft, sonst blinzelt der Inhalt */
+  &::view-transition-new(main) { animation: 130ms linear backwards appear, 260ms var(--out) backwards slide; }
+}
+[data-move="deal"] {
+  &::view-transition-old(main), &::view-transition-new(main) { mix-blend-mode: normal; }
+  &::view-transition-new(main) { animation: none; }
+}
+[data-move="prev"] { --from: -28px; }
+::view-transition-group(nav) { animation-duration: 260ms; animation-timing-function: var(--out); }
+[data-move="fade"], [data-move="cheer"] {
+  &::view-transition-old(root), &::view-transition-new(root) { animation-duration: 220ms; }
+}
+@keyframes leave { to { opacity: 0; } }
+@keyframes slide { from { transform: translateX(var(--from, 28px)); } }
+
+/* „Bewegung reduzieren“: Schnee steht still, nichts gleitet; Zustände blenden weiter sichtbar ein */
+@media (prefers-reduced-motion: reduce) {
+  .snow i, .snow i::before { animation-play-state: paused; }
+  .court, .pick, .icon-btn, .nav button, .game, wa-button { transition: none; }
+  .court:active, button.game:active, .pick:active, .icon-btn:active, .nav button:active, wa-button:active { scale: none; }
+  .fresh .pts, .game.fresh b, .fresh .result .net, .is-deal .courts li, .is-deal .title, .is-deal .courts ~ *, .is-cheer .podium li { animation-name: appear; }
+  .is-complete .go wa-button, .invalid { animation: none; }
+  ::view-transition-group(*) { animation: none; }
+  [data-move]::view-transition-new(main) { animation-name: appear; }
 }
