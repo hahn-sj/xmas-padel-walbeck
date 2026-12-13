@@ -15,7 +15,7 @@ export function shuffle(list, rand = Math.random) {
 // Lost eine Runde aus. history = bisherige Runden ({matches, sitOut}).
 export function drawRound(ids, courts, history, rand = Math.random) {
   const n = Math.min(courts, Math.floor(ids.length / 4)) * 4;
-  if (!n) throw new Error('Mindestens 4 aktive Spieler und 1 Platz nötig.');
+  if (!n) throw new Error('Mindestens 4 aktive Spieler und 1 Court nötig.');
 
   const sat = new Map(), partner = new Map(), opp = new Map();
   const inc = (m, k) => m.set(k, (m.get(k) || 0) + 1);
@@ -78,6 +78,20 @@ export function drawRound(ids, courts, history, rand = Math.random) {
     matches.push({ court: i / 4 + 1, a, b, score: [null, null] });
   }
   return { matches, sitOut };
+}
+
+export const matchDone = (m) => m.score.every((v) => v != null);
+export const roundDone = (r) => r.matches.every(matchDone);
+
+// Alle möglichen Ergebnisse bei fester Punktzahl, knappe Siege zuerst; Unentschieden nur bei gerader Summe.
+export function possibleScores(total) {
+  const wins = [];
+  for (let w = Math.floor(total / 2) + 1; w <= total; w++) wins.push(w);
+  return {
+    a: wins.map((w) => [w, total - w]),
+    draw: total % 2 ? null : [total / 2, total / 2],
+    b: wins.map((w) => [total - w, w]),
+  };
 }
 
 const cmp = (a, b) => b.points - a.points || b.diff - a.diff || b.wins - a.wins

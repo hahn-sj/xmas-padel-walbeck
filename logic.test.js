@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawRound, standings } from './logic.js';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { drawRound, standings, possibleScores, roundDone } from './logic.js';
 
 // Deterministischer Zufall für reproduzierbare Tests.
 const seeded = (s) => () => ((s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296);
@@ -12,7 +13,7 @@ function play(n, courts, rounds, rand) {
   return history;
 }
 
-test('12 Spieler, 3 Plätze: jeder spielt, keine Partner-Wiederholung in 6 Runden', () => {
+test('12 Spieler, 3 Courts: jeder spielt, keine Partner-Wiederholung in 6 Runden', () => {
   const h = play(12, 3, 6, seeded(1));
   const seen = new Set();
   for (const r of h) {
@@ -45,7 +46,7 @@ test('14 Spieler: niemand setzt zweimal hintereinander aus, Verteilung gleichmä
   assert.ok(Math.max(...v) - Math.min(...v) <= 1);
 });
 
-test('mehr Spieler als Plätze: überzählige setzen aus; zu wenige Spieler: Fehler', () => {
+test('mehr Spieler als Courts Platz bieten: überzählige setzen aus; zu wenige Spieler: Fehler', () => {
   const r = drawRound(ids(6), 3, []);
   assert.equal(r.matches.length, 1);
   assert.equal(r.sitOut.length, 2);
@@ -86,4 +87,26 @@ test('Tabelle: unvollständige Ergebnisse zählen nicht', () => {
   const players = ids(4).map((id) => ({ id, name: `P${id}`, active: true }));
   const t = standings(players, [{ sitOut: [], matches: [{ a: [1, 2], b: [3, 4], score: [10, null] }] }]);
   assert.ok(t.every((e) => e.games === 0 && e.rank === 1));
+});
+
+test('Mögliche Ergebnisse: gerade Summe mit, ungerade ohne Unentschieden', () => {
+  const even = possibleScores(24);
+  assert.deepEqual([even.a[0], even.a.at(-1), even.draw, even.b[0], even.b.at(-1)], [[13, 11], [24, 0], [12, 12], [11, 13], [0, 24]]);
+  assert.equal(even.a.length + even.b.length + 1, 25);
+  const odd = possibleScores(21);
+  assert.deepEqual([odd.a[0], odd.draw, odd.b[0]], [[11, 10], null, [10, 11]]);
+  assert.equal(odd.a.length + odd.b.length, 22);
+});
+
+test('Runde ist erst mit allen Ergebnissen fertig, 0 zählt als Ergebnis', () => {
+  assert.equal(roundDone({ matches: [{ score: [24, 0] }, { score: [null, null] }] }), false);
+  assert.equal(roundDone({ matches: [{ score: [24, 0] }, { score: [0, 24] }] }), true);
+});
+
+test('sw.js: jede App-Datei liegt im Offline-Speicher und existiert', () => {
+  const listed = readFileSync('sw.js', 'utf8').match(/const FILES = \[([\s\S]*?)\];/)[1].match(/'[^']+'/g).map((f) => f.slice(1, -1));
+  for (const f of listed) assert.ok(existsSync(f), `fehlt: ${f}`);
+  const needed = ['index.html', 'style.css', 'app.js', 'logic.js', 'manifest.webmanifest', ...['vendor', 'icons', 'fonts'].flatMap((dir) =>
+    readdirSync(dir, { recursive: true }).filter((f) => /\.(js|css|svg|woff2)$/.test(f)).map((f) => `${dir}/${f.replaceAll('\\', '/')}`))];
+  assert.deepEqual(needed.filter((f) => !listed.includes(f)), []);
 });
