@@ -1,4 +1,4 @@
-import { drawRound, standings, possibleScores, matchDone, roundDone } from './logic.js';
+import { standings, possibleScores, matchDone, roundDone, activeIds, fillPlan, replan, startTournament, nextRound, redraw, undoRedraw, endTournament, resume } from './logic.js';
 import './vendor/webawesome/translations/de.js';
 import './vendor/webawesome/components/button/button.js';
 import './vendor/webawesome/components/dialog/dialog.js';
@@ -33,7 +33,15 @@ const fresh = () => ({
 
 let state;
 try { state = { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { state = fresh(); }
-const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+// Liefert false, wenn der Browser nicht speichern kann (Speicher voll oder gesperrt); der Stand lebt dann nur im offenen Fenster.
+const save = () => {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch {
+    toast('Nicht gespeichert! App offen lassen und Speicherplatz prüfen.', null, 'warning');
+    return false;
+  }
+};
+// Ist die App zweimal offen, würde das ältere Fenster beim Speichern die neuen Ergebnisse überschreiben.
+addEventListener('storage', (e) => { if (e.key === KEY) location.reload(); });
 
 let view = 'runde'; // runde | tabelle | spiele | spieler; nicht gespeichert, damit die App immer bei der laufenden Runde startet
 
@@ -56,26 +64,6 @@ const round = () => state.rounds[state.current];
 const started = (r) => r.matches.some((m) => m.score.some((v) => v != null));
 const isLast = () => S().end === 'fixed' && state.current >= S().rounds - 1;
 const finished = () => state.rounds.slice(0, state.current + 1).filter(roundDone);
-const activeIds = () => state.players.filter((p) => p.active).map((p) => p.id);
-const draw = (history = state.rounds) => drawRound(activeIds(), S().courts, history);
-
-// Bei „Plan vorab“ fehlende Runden bis zur Rundenzahl ergänzen.
-function fillPlan() {
-  if (S().schedule === 'plan') while (state.rounds.length < S().rounds) state.rounds.push(draw());
-}
-
-// Runden nach der aktuellen neu auslosen (nur bei „Plan vorab“ gibt es welche).
-function replan() {
-  state.undo = null;
-  state.rounds.length = state.current + 1;
-  fillPlan();
-}
-
-function endTournament() {
-  state.rounds.length = Math.min(state.rounds.length, state.current + 1);
-  state.phase = 'done';
-  state.undo = null;
-}
 
 // ---------- Dialoge und Meldungen ----------
 
@@ -299,7 +287,7 @@ function playersView() {
     const e = stats.get(p.id), sum = `${plural(e.games, 'Spiel', 'Spiele')}, ${plural(e.points, 'Punkt', 'Punkte')}`;
     return p.active ? sum : inRound.has(p.id) && !roundDone(round()) ? `spielt Runde ${state.current + 1} noch zu Ende` : `nicht mehr dabei, ${sum}`;
   };
-  return `${topHTML('Spieler', `${activeIds().length} spielen mit`, playButtons())}
+  return `${topHTML('Spieler', `${activeIds(state).length} spielen mit`, playButtons())}
     <main><div>
       <form class="add" data-form="addPlayer" novalidate>${field('<wa-input id="new-player" label="Spieler hinzufügen" placeholder="Name" size="l" autocomplete="off" autocapitalize="words"></wa-input>')}
         <wa-button type="submit" variant="brand" size="l">Hinzufügen</wa-button></form>
@@ -418,12 +406,12 @@ function scoreSheet(ri, mi) {
     const before = m.score;
     m.score = score;
     if (started(round())) state.undo = null;
-    save();
+    const saved = save();
     mark = ri === state.current && view === 'runde' ? `#court-${mi}` : `#game-${ri}-${mi}`;
     render(ri === state.current && roundDone(round()) ? 'complete' : '');
     const text = `${state.phase === 'done' || ri !== state.current ? `Runde ${ri + 1}, ` : ''}Court ${m.court}: ${score[0] == null ? 'gelöscht' : score.join(':')}`;
     el.finish().then(() => focusOn(app.querySelector(`#go, #game-${ri}-${mi}`)));
-    toast(text, () => { m.score = before; });
+    if (saved) toast(text, () => { m.score = before; });
   };
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-score]');
@@ -483,43 +471,27 @@ const actions = {
     if (!(s.courts >= 1)) return flag($('courts'), 'Bitte mindestens 1 Court angeben.');
     if (s.end === 'fixed' && !(s.rounds >= 1)) return flag($('rounds'), 'Bitte mindestens 1 Runde angeben.');
     if (s.scoring === 'points' && !(s.target >= 1)) return flag($('target'), 'Die Punktzahl pro Spiel muss mindestens 1 sein.');
-    state.players = names.map((name, i) => ({ id: i + 1, name, active: true }));
-    state.phase = 'play';
-    state.current = 0;
-    state.rounds = [draw()];
-    replan();
+    startTournament(state, names);
     view = 'runde';
   },
   nextRound: () => {
-    state.current++;
-    state.undo = null;
-    if (!state.rounds[state.current]) state.rounds.push(draw());
+    nextRound(state);
     view = 'runde';
   },
-  finishLast: () => endTournament(),
+  finishLast: () => endTournament(state),
   resume: () => {
-    state.phase = 'play';
+    resume(state);
     view = 'runde';
-    if (S().end === 'fixed') S().rounds = state.rounds.length + 1;
-    state.current = state.rounds.length;
-    state.rounds.push(draw());
   },
 
   redraw: async () => {
     if (!await confirmReplan('Diese und alle weiteren Runden neu auslosen?', 'Neu auslosen',
       `Der Plan wird ab Runde ${state.current + 1} neu ausgelost. Gespielte Runden bleiben.`)) return false;
-    const before = state.rounds.slice(state.current);
-    state.rounds[state.current] = draw(state.rounds.slice(0, state.current));
-    replan();
-    state.undo = before;
+    redraw(state);
     view = 'runde';
-    toast(`Runde ${state.current + 1} neu ausgelost`, () => actions.undoRedraw());
+    toast(`Runde ${state.current + 1} neu ausgelost`, () => undoRedraw(state));
   },
-  undoRedraw: () => {
-    if (!state.undo) return false;
-    state.rounds.splice(state.current, Infinity, ...state.undo);
-    state.undo = null;
-  },
+  undoRedraw: () => undoRedraw(state),
 
   settings: async () => {
     const s = S(), min = s.end === 'fixed' ? s.rounds : state.current + 1;
@@ -549,7 +521,7 @@ const actions = {
     if (!ok) return false;
     Object.assign(s, wish);
     if (s.end === 'open') s.schedule = 'round';
-    if (redo) replan(); else fillPlan();
+    if (redo) replan(state); else fillPlan(state);
     toast('Gespeichert, gilt ab der nächsten Runde');
   },
 
@@ -558,7 +530,8 @@ const actions = {
     if (!name || !await confirmReplan()) return false;
     state.players.push({ id: Math.max(...state.players.map((p) => p.id)) + 1, name, active: true });
     mark = `#player-${state.players.at(-1).id}`;
-    replan();
+    replan(state);
+    movedAt = performance.now(); // ein Doppeltipp träfe sonst das schon geleerte Feld
     toast(`${esc(name)} ist ab der nächsten Runde dabei`);
   },
   rename: async (el) => {
@@ -580,14 +553,14 @@ const actions = {
   togglePlayer: async (el) => {
     const p = player(el.dataset.player);
     const revert = () => { el.checked = p.active; return false; };
-    if (p.active && activeIds().length <= 4) {
+    if (p.active && activeIds(state).length <= 4) {
       toast('Es müssen mindestens 4 Spieler dabei bleiben', null, 'warning');
       return revert();
     }
     if (!await confirmReplan()) return revert();
     p.active = !p.active;
     mark = `#player-${p.id}`;
-    replan();
+    replan(state);
     toast(p.active ? `${esc(p.name)} ist ab der nächsten Runde wieder dabei` : `${esc(p.name)} ist ab der nächsten Runde nicht mehr dabei`);
   },
 
@@ -599,8 +572,7 @@ const actions = {
           : `Runde ${n} hat noch keine Ergebnisse und zählt dann nicht.`,
       [['', complete ? 'Abbrechen' : `Runde ${n} weiterspielen`], ['end', complete ? 'Turnier beenden' : 'Ohne diese Runde beenden', complete || !started(r) ? 'brand' : 'danger']]);
     if (!choice) return false;
-    if (!complete) state.current--;
-    endTournament();
+    endTournament(state);
   },
   again: async () => {
     if (await ask('Neues Turnier mit gleichen Spielern?', RESET_TEXT, [['', 'Abbrechen'], ['ok', 'Neues Turnier anlegen', 'danger']]) !== 'ok') return false;
@@ -652,7 +624,7 @@ app.addEventListener('click', (e) => {
 app.addEventListener('wa-select', (e) => run(e.detail.item.value));
 app.addEventListener('submit', (e) => {
   e.preventDefault();
-  run(e.target.dataset.form);
+  if (performance.now() - movedAt > 400) run(e.target.dataset.form);
 });
 app.addEventListener('change', (e) => {
   if (e.target.dataset?.player) run('togglePlayer', e.target);
@@ -692,4 +664,5 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', keepAwake);
 
 render();
+navigator.storage?.persist?.(); // Browser bitten, die Turnierdaten bei Platzmangel nicht zu löschen
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

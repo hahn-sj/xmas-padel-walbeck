@@ -6,6 +6,8 @@ PWA für das Weihnachts-Padel-Turnier. Festgelegt im Interview am 11.12.2026, Be
 - Deutsch, **ein Gerät** (Turnierleitung, wechselnde Helfer), Daten nur im Browser (`localStorage`), offline-fähig.
 - Vanilla HTML/CSS/JS, kein Framework, kein Build-Schritt. Standardkomponenten aus Web Awesome Free, lokal in `vendor/`.
 - Hosting: öffentliches GitHub-Repo `xmas-padel-walbeck` + GitHub Pages (Zweig `main`): <https://hahn-sj.github.io/xmas-padel-walbeck/>. Jeder Push auf `main` ist sofort live.
+- **Erst installieren, dann das Turnier anlegen:** Auf iPhone und iPad hat die installierte App einen eigenen Speicher, getrennt von Safari. Die App bittet den Browser, ihre Daten nicht zu löschen.
+- Ist die App in zwei Fenstern offen, übernimmt jedes Fenster den neuesten Stand. Kann der Browser nicht speichern, erscheint eine Warnung.
 - Nur **ein aktives Turnier**, kein Export. „Neues Turnier“ setzt mit Rückfrage alles zurück.
 - Begriffe: **Court** ist das Spielfeld, **Platz** nur der Rang. Anrede „ihr“.
 

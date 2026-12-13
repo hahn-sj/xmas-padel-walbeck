@@ -83,6 +83,69 @@ export function drawRound(ids, courts, history, rand = Math.random) {
 export const matchDone = (m) => m.score.every((v) => v != null);
 export const roundDone = (r) => r.matches.every(matchDone);
 
+// ---------- Turnierablauf: alles, was Runden anlegt, ersetzt oder streicht. t = gespeicherter Turnierstand ----------
+
+export const activeIds = (t) => t.players.filter((p) => p.active).map((p) => p.id);
+const draw = (t, history = t.rounds) => drawRound(activeIds(t), t.settings.courts, history);
+
+// Bei „Plan vorab“ fehlende Runden bis zur Rundenzahl ergänzen.
+export function fillPlan(t) {
+  if (t.settings.schedule === 'plan') while (t.rounds.length < t.settings.rounds) t.rounds.push(draw(t));
+}
+
+// Runden nach der aktuellen neu auslosen (nur bei „Plan vorab“ gibt es welche).
+export function replan(t) {
+  t.undo = null;
+  t.rounds.length = t.current + 1;
+  fillPlan(t);
+}
+
+export function startTournament(t, names) {
+  t.players = names.map((name, i) => ({ id: i + 1, name, active: true }));
+  t.phase = 'play';
+  t.current = 0;
+  t.rounds = [];
+  t.rounds.push(draw(t));
+  replan(t);
+}
+
+export function nextRound(t) {
+  t.current++;
+  t.undo = null;
+  if (!t.rounds[t.current]) t.rounds.push(draw(t));
+}
+
+export function redraw(t) {
+  const before = t.rounds.slice(t.current);
+  t.rounds[t.current] = draw(t, t.rounds.slice(0, t.current));
+  replan(t);
+  t.undo = before;
+}
+
+export function undoRedraw(t) {
+  if (!t.undo) return false;
+  t.rounds.splice(t.current, Infinity, ...t.undo);
+  t.undo = null;
+  fillPlan(t); // die Rundenzahl kann seit dem Auslosen erhöht worden sein
+}
+
+// Eine angefangene Runde zählt nicht und fällt weg, genauso alle geplanten.
+export function endTournament(t) {
+  if (!roundDone(t.rounds[t.current])) t.current--;
+  t.rounds.length = t.current + 1;
+  t.phase = 'done';
+  t.undo = null;
+}
+
+export function resume(t) {
+  t.phase = 'play';
+  if (t.settings.end === 'fixed') t.settings.rounds = t.rounds.length + 1;
+  t.current = t.rounds.length;
+  t.rounds.push(draw(t));
+}
+
+// ---------- Ergebnisse und Tabelle ----------
+
 // Alle möglichen Ergebnisse bei fester Punktzahl, knappe Siege zuerst; Unentschieden nur bei gerader Summe.
 export function possibleScores(total) {
   const wins = [];

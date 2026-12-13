@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { drawRound, standings, possibleScores, roundDone } from './logic.js';
+import { drawRound, standings, possibleScores, roundDone, replan, fillPlan, startTournament, nextRound, redraw, undoRedraw, endTournament, resume } from './logic.js';
 
 // Deterministischer Zufall für reproduzierbare Tests.
 const seeded = (s) => () => ((s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296);
@@ -101,6 +101,68 @@ test('Mögliche Ergebnisse: gerade Summe mit, ungerade ohne Unentschieden', () =
 test('Runde ist erst mit allen Ergebnissen fertig, 0 zählt als Ergebnis', () => {
   assert.equal(roundDone({ matches: [{ score: [24, 0] }, { score: [null, null] }] }), false);
   assert.equal(roundDone({ matches: [{ score: [24, 0] }, { score: [0, 24] }] }), true);
+});
+
+// ---------- Turnierablauf ----------
+
+const tournament = (settings = {}, n = 12) => {
+  const t = { phase: 'setup', settings: { courts: 3, end: 'fixed', rounds: 6, schedule: 'round', ...settings }, players: [], rounds: [], current: 0, undo: null };
+  startTournament(t, ids(n).map((i) => `P${i}`));
+  return t;
+};
+const score = (r) => r.matches.forEach((m) => { m.score = [15, 9]; });
+const playing = (r) => r.matches.flatMap((m) => [...m.a, ...m.b]);
+
+test('Ablauf: ganzes Turnier Runde für Runde, beenden und eine Runde mehr', () => {
+  const t = tournament();
+  assert.deepEqual([t.phase, t.current, t.rounds.length], ['play', 0, 1]);
+  score(t.rounds[0]);
+  while (t.current < 5) { nextRound(t); score(t.rounds[t.current]); }
+  endTournament(t);
+  assert.deepEqual([t.phase, t.current, t.rounds.length], ['done', 5, 6]);
+  resume(t);
+  assert.deepEqual([t.phase, t.current, t.rounds.length, t.settings.rounds], ['play', 6, 7, 7]);
+  assert.ok(t.rounds.slice(0, 6).every(roundDone), 'gespielte Runden bleiben');
+});
+
+test('Ablauf: Beenden streicht nur die angefangene und die geplanten Runden', () => {
+  const t = tournament({ schedule: 'plan' });
+  score(t.rounds[0]);
+  nextRound(t);
+  t.rounds[1].matches[0].score = [20, 4];
+  endTournament(t);
+  assert.deepEqual([t.current, t.rounds.length, roundDone(t.rounds[0])], [0, 1, true]);
+  const empty = tournament();
+  endTournament(empty);
+  assert.deepEqual([empty.phase, empty.rounds.length], ['done', 0]);
+  resume(empty);
+  assert.deepEqual([empty.current, empty.rounds.length], [0, 1]);
+});
+
+test('Ablauf: neu auslosen lässt Gespieltes stehen, „Vorherige Auslosung“ stellt den vollen Plan wieder her', () => {
+  const t = tournament({ schedule: 'plan' });
+  score(t.rounds[0]);
+  nextRound(t);
+  const before = structuredClone(t.rounds);
+  redraw(t);
+  assert.equal(t.rounds.length, 6);
+  assert.deepEqual(t.rounds[0], before[0]);
+  t.settings.rounds = 8; // zwischendurch verlängert
+  fillPlan(t);
+  undoRedraw(t);
+  assert.deepEqual(t.rounds.slice(0, 6), before);
+  assert.equal(t.rounds.length, 8);
+  assert.equal(undoRedraw(t), false);
+});
+
+test('Ablauf: Wer aussteigt, spielt die laufende Runde zu Ende und fehlt ab der nächsten', () => {
+  const t = tournament({ schedule: 'plan' }, 13);
+  const now = structuredClone(t.rounds[0]), id = now.matches[0].a[0];
+  t.players.find((p) => p.id === id).active = false;
+  replan(t);
+  assert.deepEqual(t.rounds[0], now);
+  assert.equal(t.rounds.length, 6);
+  for (const r of t.rounds.slice(1)) assert.ok(!playing(r).includes(id) && !r.sitOut.includes(id));
 });
 
 test('sw.js: jede App-Datei liegt im Offline-Speicher und existiert', () => {
